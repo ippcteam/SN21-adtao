@@ -6,12 +6,12 @@
 > [Staking](./SN21_STAKING.md) → [Model spec](./MINER_MODEL_SPEC.md)
 
 **For:** Miners joining SN21 on Bittensor  
-**Subnet:** SN21 (testnet netuid **466** / mainnet netuid **21**)  
+**Subnet:** SN21 on mainnet `finney`, netuid **21**  
 **Validator URL:** https://validator.adtao.io  
 **Model contract:** [MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md)  
 **Rules:** [SN21_SCORING.md](./SN21_SCORING.md) · [SN21_REWARDS.md](./SN21_REWARDS.md) · [SN21_STAKING.md](./SN21_STAKING.md) · [SN21_TRANSITION_PLAN.md](./SN21_TRANSITION_PLAN.md)
 
-Example commands target **testnet 466**. For mainnet, swap `test` → `finney` and `466` → `21`.
+SN21 runs on mainnet `finney`, netuid **21**, only. Testnet netuid 466 is not run: no basket is served there and no model registered there is scored. Every command below targets finney 21. (Clarified 2026-11-22: earlier versions used testnet 466 in the examples, and a miner registered there thinking it was the start.)
 
 > **Weekly `hope-miner` prediction commits are obsolete.** You no longer submit a sealed prediction bundle each week. You ship a **container image**; the subnet runs it against each **daily basket**. Cutover dates: [SN21_TRANSITION_PLAN.md](./SN21_TRANSITION_PLAN.md).
 
@@ -78,20 +78,20 @@ manager, run `clear`. The hotkey is stored unencrypted (no password
 prompt), which is intentional — it's for automated signing.
 
 ```bash
-# Register on SN21 (testnet 466)
-btcli subnet register --netuid 466 \
+# Register on SN21 (mainnet finney, netuid 21)
+btcli subnet register --netuid 21 \
     --wallet.name my_miner --wallet.hotkey default \
-    --subtensor.network test
+    --subtensor.network finney
 ```
 
-This shows the registration cost (~0.0005 τ on testnet), asks
+This shows the registration cost (it varies, read it there), asks
 `Do you want to continue? [y/n]:` (type `y`), then prompts
 `Enter your password:` — that's the **coldkey password** from the
 first command above.
 
 ```bash
 # Verify registration
-btcli subnet metagraph --netuid 466 --subtensor.network test
+btcli subnet metagraph --netuid 21 --subtensor.network finney
 ```
 
 The Rich-formatted table truncates the SS58 column to `5…` on most
@@ -99,7 +99,7 @@ terminals. To confirm your full hotkey is registered, drop into Python:
 
 ```python
 import bittensor as bt
-mg = bt.Subtensor(network='test').metagraph(netuid=466)
+mg = bt.Subtensor(network='finney').metagraph(netuid=21)
 print('your hotkey present:', '<your-ss58>' in mg.hotkeys)
 print('your UID:', mg.hotkeys.index('<your-ss58>') if '<your-ss58>' in mg.hotkeys else 'NOT REGISTERED')
 ```
@@ -110,19 +110,11 @@ print('your UID:', mg.hotkeys.index('<your-ss58>') if '<your-ss58>' in mg.hotkey
 > that long after the on-chain registration lands. Wait 2–3 minutes and
 > retry.
 
-**Need testnet TAO?** Get free testnet TAO from the Bittensor Discord
-faucet bot:
-- Join: https://discord.gg/bittensor
-- Channel: `#testnet-faucet`
-- Command: `!faucet <your-coldkey-ss58>` (paste your coldkey ss58 from
-  `btcli wallet list --wallet.name my_miner`)
-
 **SN21-specific community channel:**
 [adtao SN21 #general](https://discord.com/channels/799672011265015819/1489651673944297472)
 — for protocol questions, announcements, and operator support.
 
-Registration on testnet currently costs ~0.0005 TAO; mainnet pricing
-varies — see `btcli subnet register` output for the live cost.
+Registration costs TAO and the price varies: see the `btcli subnet register` output for the live cost.
 
 ### Step 3: Generate an ed25519 signing key (required, one-time)
 
@@ -145,7 +137,7 @@ Tells the chain: "ed25519 public key X belongs to my hotkey."
 
 ```bash
 python scripts/sn21_keys.py register \
-    --role miner --network test --netuid 466 \
+    --role miner --network finney --netuid 21 \
     --wallet-name my_miner --wallet-hotkey default \
     --key ~/sn21-miner.pem
 # Prompts:
@@ -276,11 +268,11 @@ registration):
 ```python
 import bittensor as bt
 wallet = bt.wallet(name="my_miner", hotkey="default")
-sub = bt.subtensor(network="test")             # "finney" at mainnet cutover
-sub.commit(wallet=wallet, netuid=466,
+sub = bt.subtensor(network="finney")
+sub.commit(wallet=wallet, netuid=21,
            data="sn21-model:v1:ghcr.io/<you>/sn21-miner@sha256:<64hex>")
 # Verify what actually landed (last write wins):
-print(sub.get_commitment(netuid=466, uid=<your_uid>))
+print(sub.get_commitment(netuid=21, uid=<your_uid>))
 ```
 
 > **Protect your model: commit BEFORE the image is publicly pullable.**
@@ -328,8 +320,8 @@ than pretending a CLI exists.
 
 ```python
 import bittensor as bt
-sub = bt.subtensor(network="test")           # or "finney" at mainnet cutover
-print(sub.get_commitment(netuid=466, uid=<your_uid>))
+sub = bt.subtensor(network="finney")
+print(sub.get_commitment(netuid=21, uid=<your_uid>))
 # Expect exactly: sn21-model:v1:<repo>@sha256:<64hex>
 ```
 
@@ -567,7 +559,7 @@ You haven't run `btcli subnet register`, or the metagraph hasn't refreshed.
 Confirm:
 
 ```bash
-btcli subnet metagraph --netuid 466 --subtensor.network test
+btcli subnet metagraph --netuid 21 --subtensor.network finney
 ```
 
 ### `verify-reg` says "no Raw payload at the latest block"
@@ -586,17 +578,17 @@ etc.). Hotkey signing for routine commits does not prompt for the coldkey passwo
 Avoid `--quiet` here. Verify with:
 
 ```bash
-btcli wallet overview --wallet.name my_miner --subtensor.network test
-btcli subnet metagraph --netuid 466 --subtensor.network test
+btcli wallet overview --wallet.name my_miner --subtensor.network finney
+btcli subnet metagraph --netuid 21 --subtensor.network finney
 ```
 
 ### `bittensor.MaxRetriesExceeded` / `keepalive ping timeout`
 
 Public RPCs flake under load. Retry 2–3 times on a fresh WebSocket.
 
-### `Subnet mechanism 466.0 does not exist`
+### `Subnet mechanism ... does not exist`
 
-`--bt-network` / `--netuid` mismatch. Testnet: `test` + `466`. Mainnet: `finney` + `21`.
+`--bt-network` / `--netuid` mismatch. SN21 is `finney` + `21`.
 
 ### Container runs locally but produces zero predictions on a basket
 
@@ -629,7 +621,7 @@ magnitudes for direction, rebuild, and commit a **new digest**.
 
 | Item | Value |
 |------|-------|
-| Subnet | SN21 (testnet 466 / mainnet 21) |
+| Subnet | SN21, mainnet `finney`, netuid 21 (testnet 466 is not run) |
 | Validator | https://validator.adtao.io |
 | What you submit | OCI image + on-chain `sn21-model:v1:<repo>@sha256:…` |
 | Execution | Operator sandbox daily; stdin/stdout NDJSON |
@@ -641,7 +633,6 @@ magnitudes for direction, rebuild, and commit a **new digest**.
 | Cutover | [SN21_TRANSITION_PLAN.md](./SN21_TRANSITION_PLAN.md) |
 | Model contract | [MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md) |
 | Reference image | `reference_model/` |
-| Faucet (testnet TAO) | Discord `#testnet-faucet` |
 
 ---
 

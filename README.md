@@ -27,7 +27,7 @@ No one — including the operator — can rewrite the record after the fact.
 
 ---
 
-Bittensor Subnet 21 · Mainnet `finney` · Testnet `test` (netuid 466)
+Bittensor Subnet 21 · Mainnet `finney`, netuid 21 (testnet 466 is not run)
 
 [Miner quickstart](docs/miner_quickstart.md) · [Validator setup](docs/validator_setup.md) · [Scoring](docs/SN21_SCORING.md) · [Rewards](docs/SN21_REWARDS.md)
 </div>
@@ -359,7 +359,7 @@ for sustained operation:
 Skipping the heartbeat means your validator drops out of emission even if
 scoring is correct.
 
-Quick example (testnet; swap to `finney` / `21` for mainnet):
+Quick example (mainnet `finney`, netuid 21):
 
 ```bash
 # Process A — HTTP API (long-lived). Point SN21_LEDGER_ROOT at the same
@@ -367,7 +367,7 @@ Quick example (testnet; swap to `finney` / `21` for mainnet):
 export SN21_LEDGER_ROOT=/var/lib/sn21_ledger
 hope-validator-api \
     --host 0.0.0.0 --port 8080 \
-    --network test --netuid 466 \
+    --network finney --netuid 21 \
     --wallet-name my_validator --wallet-hotkey default
 
 # Process B — daily loop (cron once per day, after the basket is delivered)
@@ -377,7 +377,7 @@ python3 scripts/run_daily_loop.py \
 
 # Process C — activity-floor heartbeat (cron every 3–4 hours)
 hope-validator-heartbeat \
-    --network test --netuid 466 \
+    --network finney --netuid 21 \
     --wallet-name my_validator --wallet-hotkey default
 ```
 
@@ -435,7 +435,7 @@ python scripts/verify_epoch.py \
 The chain-integrity mode requires only chain access + a Tier-2 URL.
 The full-recompute mode additionally needs a `--truth-file` derived
 from the operator's 9.A.2 reveal blob; that artifact is operator-published
-post-deadline and isn't yet hosted at a stable public URL on testnet 466.
+post-deadline and isn't yet hosted at a stable public URL.
 Until that lands, the chain-integrity check is the practical
 miner-runnable verifier path.
 
