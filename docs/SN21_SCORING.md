@@ -77,6 +77,55 @@ including results scored after 2026-10-30; nothing already scored is
 re-scored. The daily receipt shows the values each score used: a result left
 out under rule 3 or 4 is `null` there.
 
+### The exact calculation (written down 2026-11-22; nothing changes)
+
+This says exactly how each result is worked out today. It describes what already
+runs and changes no result. Asked by miners on Discord.
+
+**The two periods.** The period after the change starts the day after the change
+window ends and runs for the horizon (7, 14 or 28 days). The period before is the
+28 days before the change. For each period we take the campaign's daily figures
+(the account's, for a campaign pause) and average them over every day with a
+row: cost, conversions and conversion value. A day with a row and no conversion
+value counts as 0 in the average, the same as a day with no conversions.
+
+**When it is measured.** A result is measured once, on the morning of the day
+after the change window ends + 1 + the horizon + **2** days (day 10, 17 or 31),
+from the daily figures we hold then. It is never measured again. The figures
+are Google's, as reported by Google for each day: conversions and conversion
+value are credited to the day of the click, and our daily copy is re-read for
+the last 30 days, so it holds Google's latest figures when the result is
+measured. Conversions credited after that are not counted, and the training
+labels are measured at the same age.
+
+**The changes**, from the two daily averages (before `b`, after `o`):
+
+| Result | Calculation |
+| :---- | :---- |
+| cost | `(o_cost − b_cost) / b_cost` |
+| conversions | `(o_conv − b_conv) / b_conv` (`b_conv` at least 0.001) |
+| cost per conversion | `(o_cpa − b_cpa) / b_cpa`, where cpa = daily cost ÷ daily conversions |
+| conversion value | `(o_value − b_value) / max(b_value, 1)`, value in the account's currency |
+
+A period before with no cost, no conversions or no conversion value gives a
+change of 0 for that figure. Each change is a fraction (0.12 is +12%), stored to
+6 decimals and held between −9999.999999 and +9999.999999.
+
+**Efficiency.** For an account scored on cost per conversion
+(`efficiency_basis` `cpa`), the efficiency result is the cost per conversion
+change. For an account scored on conversion value (`conversion_value`), it is
+the **conversion value change**: the change in daily conversion value, not a
+change in ROAS. An account is scored on conversion value only when its period
+before had some conversion value; otherwise it is scored on cost per
+conversion, with `guarded: true` (see `account_state.goal_basis` in
+MINER_MODEL_SPEC.md).
+
+**The rules above, on conversion value.**
+- Rule 4 (fewer than 3 conversions expected): no conversion value result either.
+- Rule 3 (spend and no conversions after the change) leaves out the cost per
+  conversion result only. On an account scored on conversion value, a period
+  after with no conversion value is measured: it reads −100%.
+
 > **Clarified 2026-10-24.** This section said "episodes scored from the run of
 > 2026-10-30". The rules apply by basket: the first basket under them is the
 > one the run of 2026-10-30 serves, `BD-2026-10-29`, so the first results
