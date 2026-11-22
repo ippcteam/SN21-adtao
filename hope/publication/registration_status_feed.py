@@ -185,11 +185,22 @@ def _verdict_status_by_hex(ledger_root: str) -> dict:
         doc = build_verdicts_document(ledger_root)
     except Exception:
         return {}
+    # A rejection that isn't final (our own error at the gate: the model is tried again on the next run,
+    # LHS3uXuJ) reads as pending, by the same rule intake uses to decide what it tests again (22 Nov 2026:
+    # UID 50 showed 'rejected' on 19 Nov for a gate error of ours).
+    try:
+        from hope.backtest.intake_runner import verdicted_digests
+        final = {_hex(d) for d in verdicted_digests(ledger_root)}
+    except Exception:
+        final = None
     out: dict[str, str] = {}
     for v in (doc or {}).get("verdicts", []):
         h = _hex(v.get("digest"))
         if h:
-            out[h] = str(v.get("status"))
+            status = str(v.get("status"))
+            if final is not None and h not in final and "reject" in status.lower():
+                status = "pending"
+            out[h] = status
     return out
 
 

@@ -52,3 +52,26 @@ def test_sorted_by_uid():
            "pending_admission": {"hkA": "sha256:" + "3" * 64}}
     rows = assemble(reg, {"hkB": 9, "hkA": 2}, {}, set(), {})
     assert [r["uid"] for r in rows] == [2, 9]
+
+
+def test_a_gate_error_of_ours_that_is_not_final_reads_pending_and_a_real_rejection_reads_rejected(tmp_path):
+    # 22 Nov 2026 (LHS3uXuJ): a gate error on our side is tried again next run, so the feed must not call it rejected
+    import json
+    from hope.backtest.intake_runner import verdict_dir
+    from hope.publication.registration_status_feed import _verdict_status_by_hex
+    d = tmp_path / "x"
+    import os
+    os.makedirs(verdict_dir(str(d)))
+    ours = {"image_digest": "sha256:" + "a" * 64, "hotkey": "hkA", "status": "rejected_gate",
+            "detail": "gate raised: The read operation timed out", "gate_errors": 1}
+    theirs = {"image_digest": "sha256:" + "b" * 64, "hotkey": "hkB", "status": "rejected_gate",
+              "detail": "nondeterministic: two runs differ"}
+    for name, body in (("a.json", ours), ("b.json", theirs)):
+        with open(os.path.join(verdict_dir(str(d)), name), "w") as f:
+            json.dump(body, f)
+    got = _verdict_status_by_hex(str(d))
+    assert got["a" * 64] == "pending"
+    assert got["b" * 64] == "rejected_gate"
+    reg = {"pending_admission": {"hkA": ours["image_digest"], "hkB": theirs["image_digest"]}}
+    rows = {r["hotkey"]: r["status"] for r in assemble(reg, {"hkA": 1, "hkB": 2}, got, set(), {})}
+    assert rows == {"hkA": "pending", "hkB": "rejected"}
