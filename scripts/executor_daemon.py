@@ -63,6 +63,25 @@ CATCHUP_MAX_DAYS = 7
 INTAKE_LIMIT = int(os.environ.get("SN21_INTAKE_LIMIT", "25"))
 CORPUS_SIZE = int(os.environ.get("SN21_CORPUS_SIZE", "60"))
 
+# Back-off after a failed run (22 Nov 2026). On 21 Nov the run failed 26 times in
+# 8 h: each try asked the backend to build the basket's package, the build ran
+# the backend out of memory, and the loop tried again every check interval
+# (5 min), taking the backend down for every user each time. Now, after N
+# failed runs in a row, the loop waits the check interval x 2^(N-1), at most
+# SN21_PIPELINE_BACKOFF_MAX_S (default 30 min): 5, 10, 20, then every 30 min.
+# It never gives up on the day: a day is only lost if it can't run at all.
+# A clean run or a new day starts again at the normal interval.
+BACKOFF_MAX_S = int(os.environ.get("SN21_PIPELINE_BACKOFF_MAX_S", "1800"))
+
+
+def next_wait(failures_in_a_row: int, interval_s: int = None, max_s: int = None) -> int:
+    """Seconds to sleep before the next tick, after this many failed runs in a row."""
+    interval_s = CHECK_INTERVAL_S if interval_s is None else interval_s
+    max_s = BACKOFF_MAX_S if max_s is None else max_s
+    if failures_in_a_row <= 0:
+        return interval_s
+    return max(interval_s, min(interval_s * 2 ** (failures_in_a_row - 1), max_s))
+
 
 def log(msg):
     print(f"[executor-daemon] {datetime.now(timezone.utc).isoformat()} {msg}",
@@ -180,9 +199,11 @@ def main():
     except Exception as e:   # labelling must never block the daemon
         log(f"tkey backfill skipped ({e})")
     rerun_pending = bool(RERUN_DAY)
+    failures, failures_day = 0, None
     while True:
+        failed = False
         try:
-            catch_up(datetime.now(timezone.utc).date())
+            failed = any(rc != 0 for _, rc in catch_up(datetime.now(timezone.utc).date()))
         except Exception as exc:   # the supervisor must never die
             log(f"ERROR in catch-up (continuing): {exc}")
         now = datetime.now(timezone.utc)
@@ -196,6 +217,7 @@ def main():
                     rc = run_pipeline(day)
                 finally:
                     _BUSY["reason"] = None
+                failed = failed or rc != 0
                 if rerun_today and rc == 0:
                     rerun_pending = False
                     log(f"rerun override for {RERUN_DAY} satisfied "
@@ -207,7 +229,14 @@ def main():
                 log(f"idle — {reason}")
         except Exception as exc:   # the supervisor must never die
             log(f"ERROR in check loop (continuing): {exc}")
-        time.sleep(CHECK_INTERVAL_S)
+            failed = True
+        if failures_day != day:
+            failures, failures_day = 0, day
+        failures = failures + 1 if failed else 0
+        wait = next_wait(failures)
+        if failures:
+            log(f"run failed {failures} time(s) in a row today - next try in {wait // 60} min")
+        time.sleep(wait)
 
 
 if __name__ == "__main__":
