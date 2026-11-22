@@ -382,13 +382,16 @@ def _removed_model_check(ledger_root, corpus, corpus_info, run_basket):
     params = lineage_params_from_env(os.environ)
     if not sha or not params.configured():
         return None, ("no corpus sha" if not sha else "copy check (SN21_LINEAGE_*) not set")
-    ran, failed = 0, 0
+    from hope.privacy import keep
+    ran, failed, from_copy = 0, 0, 0
     try:
         for dg, ref in U.probes_due(ledger_root, sha):
+            ours = ref == keep.kept_ref(ledger_root, dg)   # our private copy (bpJwwF1S), else the miner's image
             res = run_basket(ref, corpus[0])
             if getattr(res, "ok", False) and getattr(res, "predictions", None):
                 U.save_probe(ledger_root, sha, dg, res.predictions)
                 ran += 1
+                from_copy += ours
             else:
                 failed += 1
         probes = U.load_probes(ledger_root, sha)
@@ -396,7 +399,8 @@ def _removed_model_check(ledger_root, corpus, corpus_info, run_basket):
         return None, f"probes failed: {str(exc)[:160]}"
     removed = len((U.load(ledger_root) or {}).get("removed") or {})
     log(f"[intake] removed-model check: {len(probes)} of {removed} removed models probed "
-        f"on corpus {sha[:12]} ({ran} today, {failed} failed)")
+        f"on corpus {sha[:12]} ({ran} today, {failed} failed; {from_copy} from our copy, "
+        f"{ran - from_copy} from the miner's image)")
 
     def post_check(predictions):
         return U.same_as_removed(predictions, corpus[1], probes, params)
