@@ -391,6 +391,36 @@ one, so it carries the Performance Max context described above (no ad-group
 or keyword detail). These episodes count toward the one-fifth Performance Max
 share of each basket. Scoring does not change.
 
+### At most 1,300 account findings per episode (payload change, effective 2026-11-22, without the usual notice)
+
+From the basket `BD-2026-11-21` (the run of **2026-11-22**), `account_state.archetypes`
+lists at most **1,300** findings for an account, the most severe first (the
+list was already sorted by `severity_score`, highest first, then
+`archetype_id`). Until then it listed every finding. Since the per-item
+detections of early November, a few accounts had several thousand in every
+episode, about 3.5 MB each, and on 2026-11-21 one account's episodes made the
+basket too large to build. That is why this came in without the usual 7 days'
+notice. Scoring does not change.
+
+- `account_state.guardrails` follows the same list, one entry per listed finding.
+- `diagnostic_position` is built from the listed findings, plus any finding the
+  cut left out that is on the campaign the episode changed. So it can name a
+  few findings that aren't in `archetypes`.
+- `health` keeps the real totals, counted before the cut: `issues_count`,
+  `compliance_score`, `status_counts.triggered`,
+  `status_counts.distinct_findings`, `status_counts.evaluated_passed`,
+  `status_counts.not_evaluated` and `checks_run`.
+- When an account's list is cut, `health.status_counts.findings_listed` says how
+  many are listed (1300). An account with 1,300 findings or fewer gets exactly the
+  payload it got before, with no `findings_listed` field.
+
+To tell whether you are reading a cut list: `findings_listed` is present, and
+`distinct_findings` is larger than it.
+
+The basket `BD-2026-11-20` (the run of 2026-11-21) was built without one
+account's 382 episodes for the same reason. They were never sent to any model,
+and nobody was charged for them.
+
 ### `account_state.goal_basis` — which efficiency metric you are scored on
 
 Each episode is scored on the account's own optimization goal, resolved and
