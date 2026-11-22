@@ -83,6 +83,41 @@ def next_wait(failures_in_a_row: int, interval_s: int = None, max_s: int = None)
     return max(interval_s, min(interval_s * 2 ** (failures_in_a_row - 1), max_s))
 
 
+# The alert (22 Nov 2026): on 21 Nov nothing told anyone the run was failing,
+# because the heartbeat is only posted at the end of a run. Now the second
+# failed run in a row posts a failed heartbeat for the day (the operator's
+# watcher turns any failed heartbeat into a Slack alert), and so does every
+# sixth one after that (about every 3 h at the 30 min ceiling). A run that then
+# completes overwrites it with its own heartbeat.
+ALERT_AFTER = 2
+ALERT_EVERY = 6
+
+
+def should_alert(failures_in_a_row: int) -> bool:
+    if failures_in_a_row < ALERT_AFTER:
+        return False
+    return (failures_in_a_row - ALERT_AFTER) % ALERT_EVERY == 0
+
+
+def failure_heartbeat(day: str, failures_in_a_row: int, wait_s: int) -> dict:
+    """The body of the failed heartbeat posted for a day whose run keeps failing. Pure."""
+    problem = (f"the daily run has failed {failures_in_a_row} times in a row and has not completed; "
+               f"the executor tries again in {wait_s // 60} min")
+    return {"day": day, "ok": False,
+            "summary": {"mode": "daemon", "failed_stages": ["run"], "problems": [problem],
+                        "failures_in_a_row": failures_in_a_row}}
+
+
+def post_failure_alert(day: str, failures_in_a_row: int, wait_s: int) -> None:
+    try:
+        from scripts.run_daily_pipeline import _api_post
+        body = failure_heartbeat(day, failures_in_a_row, wait_s)
+        resp = _api_post("daily/pipeline-heartbeat", body)
+        log(f"alert: failed heartbeat posted for {day} ({failures_in_a_row} in a row): {resp.get('success')}")
+    except Exception as exc:   # an alert must never stop the daemon
+        log(f"alert: failed heartbeat not posted ({exc})")
+
+
 def log(msg):
     print(f"[executor-daemon] {datetime.now(timezone.utc).isoformat()} {msg}",
           flush=True)
@@ -236,6 +271,8 @@ def main():
         wait = next_wait(failures)
         if failures:
             log(f"run failed {failures} time(s) in a row today - next try in {wait // 60} min")
+            if should_alert(failures):
+                post_failure_alert(day, failures, wait)
         time.sleep(wait)
 
 
