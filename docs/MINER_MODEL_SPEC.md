@@ -421,6 +421,59 @@ The basket `BD-2026-11-20` (the run of 2026-11-21) was built without one
 account's 382 episodes for the same reason. They were never sent to any model,
 and nobody was charged for them.
 
+### Each action in a combined bundle is its own change (payload correction, effective 2026-12-01)
+
+From the payloads of the run of **2026-12-01** (the first basket is
+`BD-2026-11-30`), the actions inside a combined bundle (`transition_key`
+`COMPOSITE:*`) are corrected. Episodes that are not combined bundles do not
+change, and scoring does not change.
+
+**What was wrong.** Every action in a combined bundle took the bundle's main
+action type, and the same `magnitude`, worked out from the bundle's first and
+last change. So a new ad, a negative keyword or a budget change inside a
+bundle led by a target change went out as a target change, and its "target"
+could be a budget amount. In the baskets `BD-2026-11-06` to `BD-2026-11-21`,
+this was true of about 99% of the 96,626 actions in 3,549 combined bundles.
+
+**From the date**, each action carries its own change:
+
+- `type` is that change's own type, as Google's change history records it:
+  for example `AD_CREATE`, `AD_EDIT`, `KEYWORD_ADD`, `NEGATIVE_KEYWORD_ADD`,
+  `KEYWORD_PAUSE`, `CRITERION_REMOVE`, `ADGROUP_BID_CHANGE`,
+  `SHARED_NEGATIVE_KEYWORD_ADD`, `ASSET_CHANGE`, `GEO_CHANGE`,
+  `AUDIENCE_CHANGE`, `BUDGET_CHANGE`, `TARGET_VALUE_CHANGE`. These are the
+  type names already used elsewhere in the payload; none is new.
+- `magnitude` is that change's own before and after. A budget change reads its
+  own amount. A target change reads only its own target field:
+  `target_cpa_micros` gives `"metric": "CPA"`, `target_roas` gives
+  `"metric": "ROAS"`, with `previous_target` and `target_change_pct` when the
+  previous value is recorded. A change with no value of that kind has
+  `magnitude` `null`.
+- `bundle_summary` (`has_improvement`, `has_destructive`, `max_risk_score`,
+  `net_capacity_delta` and the like) and each action's `risk_tier`,
+  `impact_class` and `reversibility` follow the actions' own types, so they
+  can differ from before for the same bundle.
+- An action whose type cannot be told is sent with `type` `null` and an
+  `untyped_event` block: its `resource_type` and the names of the fields its
+  change recorded (names only, never values). In the baskets above that would
+  be well under 1% of actions.
+
+**A target's metric outside bundles.** A target change whose record names no
+bid strategy now takes its metric from the campaign's own bid strategy:
+Maximize Conversion Value and Target ROAS give `"ROAS"`, and
+`current_performance` and `target_vs_current_pct` are worked out as ROAS. A
+record that names a CPA target stays `"CPA"`. In the baskets above, 34 target
+changes on Maximize Conversion Value campaigns were sent as CPA, 33 of them
+inside bundles.
+
+**Not changed.** Each action's `scope` and `entity_level` still say
+`campaign`, and `descriptor` is unchanged.
+
+**Training data.** v7 and earlier, and any training records for changes made
+before the date, carry the old form: inside a combined bundle, read an
+action's `type` and `magnitude` as the bundle's, not the action's. The old
+records do not hold enough to correct them.
+
 ### `account_state.goal_basis` — which efficiency metric you are scored on
 
 Each episode is scored on the account's own optimization goal, resolved and
