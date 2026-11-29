@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import threading
 import time
 
@@ -138,6 +137,18 @@ def uid_of(hotkey: str, ttl_s: int = 3600) -> int | None:
 # ---------------------------------------------------------------------------
 # running it
 # ---------------------------------------------------------------------------
+def clear_cache(root: str) -> int:
+    """Remove every unpacked image under the forecast cache; the number removed."""
+    from hope.backtest.ns_sandbox import cleanup_rootfs
+    removed = 0
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        path = os.path.join(root, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            cleanup_rootfs(path)
+            removed += not os.path.lexists(path)
+    return removed
+
+
 class WarmRunner:
     """Runs a pinned image under the daily run's sandbox, keeping the most
     recent image unpacked so a second forecast skips the pull.
@@ -164,15 +175,22 @@ class WarmRunner:
             self._image = self._ref = None
         repo, digest = split_pinned_ref(pinned_ref)
         os.makedirs(self.root, exist_ok=True)
+        self._dest = os.path.join(self.root, digest.replace(":", "_"))
+        # One image at a time on disk, not only in this process: after a
+        # restart the previous image is no longer known here, and its folder
+        # stayed for good; nothing else removes it (the run's stale-image
+        # sweep only takes sn21-img-* folders). Every folder in
+        # the cache, the one about to be replaced included, is removed first
+        # with the sandbox's cleanup (an image's read-only directories defeat
+        # a plain rmtree).
+        clear_cache(self.root)
         if _free_disk_bytes(self.root) < MIN_FREE_DISK_BYTES:
             raise ForecastError("the validator is short of disk space")
-        self._dest = os.path.join(self.root, digest.replace(":", "_"))
-        shutil.rmtree(self._dest, ignore_errors=True)
         os.makedirs(self._dest)
         try:
             self._image = pull_and_unpack(repo, digest, self._dest)
         except PullError as exc:
-            shutil.rmtree(self._dest, ignore_errors=True)
+            cleanup_rootfs(self._dest)
             raise ForecastError(f"the champion's image could not be pulled ({str(exc)[:80]})") from exc
         self._ref = pinned_ref
         return self._image
