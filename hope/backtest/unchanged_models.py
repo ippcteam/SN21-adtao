@@ -9,6 +9,7 @@ the notice sets the date (SN21_UNCHANGED_REMOVAL_FROM, YYYY-MM-DD).
 
 The record lives in the ledger (registry/_digest_since.json):
   through   the last shadow day folded in
+  folded    the shadow days folded in (last 30 days), and held: what each held then
   hotkeys   hotkey -> {"digest": sha256:<hex>, "since": first run day of it}
   digests   digest -> the first basket day it delivered predictions, on any hotkey
   removed   digest -> {"hotkey", "removed_on", "image_ref"}
@@ -150,22 +151,47 @@ def refresh(root: str, save_it: bool = True) -> dict:
                   "by_day": record.get("by_day") or {}, "cleared": record.get("cleared") or {}}
     through = record.get("through")
     folded = set(record.get("folded") or ())
+    # What each folded day held when it was folded (_day_held). A record from
+    # before 29 Nov 2026 has none: it takes each day as it is now, folding
+    # nothing again, so no published 40-day date moves; from then on a day
+    # that grows is folded again.
+    seed = "held" not in record
+    held = dict(record.get("held") or {})
     for day in shadow.shadow_days(root):
+        now = _day_held(root, day)
         # Also a day written after a later one was folded: until 12 Nov 2026
         # only days after `through` were read, so a catch-up basket written
         # late never counted.
-        if through is None or day > through or (day not in folded and day >= _folded_floor(through)):
+        new = through is None or day > through or (day not in folded and day >= _folded_floor(through))
+        # And a day folded part-way (a resumed run, a supplement): until 29 Nov
+        # 2026 the models written to it after the fold never counted.
+        grown = (not new and not seed and day in folded and day >= _folded_floor(through)
+                 and held.get(day) != now)
+        if new or grown:
             record = update(record, _ran_on(root, day), day)
             folded.add(day)
+        if day in folded:
+            held[day] = now
     if record.get("through"):
         floor = _folded_floor(record["through"])
         record["folded"] = sorted(d for d in folded if d >= floor)
+        record["held"] = {d: h for d, h in sorted(held.items()) if d >= floor}
     if save_it:
         save(root, record)
     return record
 
 
 FOLDED_DAYS = 30   # how far back a late-written basket is still folded in
+
+
+def _day_held(root: str, day: str) -> str:
+    """What a shadow day holds: its model files and their total size. The files
+    are only appended to, so any model written to the day later changes it."""
+    from hope.backtest import shadow
+
+    d = shadow.shadow_dir(root, day)
+    sizes = [e.stat().st_size for e in os.scandir(d) if e.name.endswith(".jsonl")] if os.path.isdir(d) else []
+    return f"{len(sizes)}:{sum(sizes)}"
 
 
 def _folded_floor(through: str | None) -> str:
