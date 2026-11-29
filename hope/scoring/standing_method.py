@@ -276,12 +276,13 @@ def release_standing_cache() -> None:
 
 
 def _receipt_files(root: str, as_of: date, window_days: int) -> list[tuple[date, str]]:
+    from hope import ledger_files
     d = os.path.join(root, "receipts")
     if not os.path.isdir(d):
         return []
     cutoff = as_of - timedelta(days=window_days)
     out = []
-    for fn in sorted(os.listdir(d)):
+    for fn in sorted(ledger_files.listdir(d)):
         if not fn.endswith(".json") or fn.startswith("_"):
             continue
         try:
@@ -307,12 +308,14 @@ def _standing_index_path(receipt_path: str) -> str:
 
 
 def _receipt_stamp(path: str) -> list[int]:
-    st = os.stat(path)
+    from hope import ledger_files
+    st = ledger_files.stat(path)
     return [st.st_size, st.st_mtime_ns]
 
 
 def _parse_receipt_entries(path: str) -> list[dict]:
-    with open(path) as f:
+    from hope import ledger_files
+    with ledger_files.open_text(path) as f:
         env = json.load(f)
     doc = env.get("document", env) if isinstance(env, dict) else {}
     return list((doc.get("metrics") or {}).get("entries") or [])
@@ -345,6 +348,26 @@ def build_standing_index(path: str) -> list[list]:
     return rows
 
 
+def restamp_standing_index(path: str, old_stamp: list) -> bool:
+    """A receipt kept compressed (hope.backtest.ledger_compress) holds the same document, so its standing index
+    still holds: point the index at the compressed file instead of parsing the receipt again. Only an index
+    stamped with the receipt as it was (old_stamp) is moved; False when there was none to move."""
+    ipath = _standing_index_path(path)
+    try:
+        with open(ipath) as f:
+            idx = json.load(f)
+        if idx.get("source") != list(old_stamp):
+            return False
+        idx["source"] = _receipt_stamp(path)
+        tmp = ipath + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(idx, f, separators=(",", ":"))
+        os.replace(tmp, ipath)
+    except (OSError, ValueError, AttributeError):
+        return False
+    return True
+
+
 def _entries_of(path: str) -> list[dict]:
     """A receipt's entries, reduced to the fields a standing reads.
 
@@ -374,11 +397,12 @@ def ensure_standing_indexes(root: str) -> int:
     """Build the standing index of every receipt that has none or a stale one.
     Called early in the run while the process is light; returns how many were
     built (0 on a warm ledger, so it is free to call daily)."""
+    from hope import ledger_files
     d = os.path.join(root, "receipts")
     if not os.path.isdir(d):
         return 0
     built = 0
-    for fn in sorted(os.listdir(d)):
+    for fn in sorted(ledger_files.listdir(d)):
         if not fn.endswith(".json") or fn.startswith("_"):
             continue
         p = os.path.join(d, fn)

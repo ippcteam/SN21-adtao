@@ -42,11 +42,12 @@ RECEIPTS_DIR = "receipts"
 
 def published_receipt_days(ledger_root: str) -> list[str]:
     """Every day the receipt feed has published, ascending."""
+    from hope import ledger_files
     directory = os.path.join(ledger_root, RECEIPTS_DIR)
     if not os.path.isdir(directory):
         return []
     return sorted(
-        name[:-5] for name in os.listdir(directory)
+        name[:-5] for name in ledger_files.listdir(directory)
         if name.endswith(".json") and not name.startswith("_")
     )
 

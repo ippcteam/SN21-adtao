@@ -52,6 +52,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, timedelta
 
+from hope import ledger_files
 from hope.scoring import standing_ledger
 from hope.scoring.collateral_floor import (
     ANCHOR_FIRST_SETTLEMENT,
@@ -529,7 +530,7 @@ def run_daily_loop(
             # control reading the receipts is blind for that day. Re-derive
             # from the rows that run entered. Scoring is pure; nothing here
             # enters anything, so no score can be counted twice.
-            if not horizon_results and not os.path.exists(
+            if not horizon_results and not ledger_files.exists(
                     receipt_path(ledger_root, day)):
                 try:
                     from hope.scoring.settle_day_flow import score_day_for_receipt

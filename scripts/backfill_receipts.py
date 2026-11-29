@@ -41,6 +41,7 @@ from datetime import date, datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from hope import ledger_files
 from hope.publication.receipt_feed import receipt_path, run_daily_receipt
 from hope.scoring.settle_day_flow import (
     load_prediction_index,
@@ -85,7 +86,7 @@ def main() -> int:
     published = skipped = empty = 0
     for d in sorted(by_settle_date):
         day_outcomes = by_settle_date[d]
-        if os.path.exists(receipt_path(ledger, d)):
+        if ledger_files.exists(receipt_path(ledger, d)):
             print(f"{d}: receipt exists — skipped")
             skipped += 1
             continue

@@ -58,6 +58,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 os.pardir))
 
+from hope import ledger_files
 from hope.publication.receipt_feed import receipt_dir, receipt_path
 
 PASS, FAIL = "PASS", "FAIL"
@@ -94,7 +95,7 @@ class _Source:
     def receipt(self, day):
         if self.root:
             p = receipt_path(self.root, day)
-            return _load(p) if os.path.exists(p) else None
+            return _load(p) if ledger_files.exists(p) else None
         got = self._get_json(f"{self.url}/v1/daily/{day}/receipt")
         return None if "_absent" in got else got
 
@@ -129,7 +130,7 @@ class _Source:
         """The sha of the receipt immediately before `day`, for the chain check."""
         if self.root:
             d = receipt_dir(self.root)
-            prior = sorted(f for f in os.listdir(d)
+            prior = sorted(f for f in ledger_files.listdir(d)
                            if f.endswith(".json") and not f.startswith("_")
                            and f[:-5] < day)
             return _load(os.path.join(d, prior[-1]))["sha256"] if prior else None
@@ -140,7 +141,7 @@ class _Source:
 
 
 def _load(path):
-    with open(path) as f:
+    with ledger_files.open_text(path) as f:
         return json.load(f)
 
 

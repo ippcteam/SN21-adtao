@@ -55,6 +55,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
 
+from hope import ledger_files
 from hope.publication.accuracy_feed import (
     ACCURACY_FEED_NAME,
     build_accuracy_metrics,
@@ -89,7 +90,7 @@ def _fetch(url_or_path: str) -> dict:
     if url_or_path.startswith("http"):
         with urllib.request.urlopen(url_or_path, timeout=120) as r:
             return json.load(r)
-    with open(url_or_path) as f:
+    with ledger_files.open_text(url_or_path) as f:
         return json.load(f)
 
 
@@ -142,7 +143,7 @@ def _day_doc(kind: str, day: str, ledger_root: str | None, base: str) -> dict | 
     if ledger_root:
         sub = "receipts" if kind == "receipt" else "accuracy"
         p = os.path.join(ledger_root, sub, f"{day}.json")
-        if os.path.exists(p):
+        if ledger_files.exists(p):
             return _fetch(p)
         if kind == "receipt":
             return None      # a day may legitimately have no receipt
@@ -284,13 +285,14 @@ def main() -> int:
         sub = "receipts" if kind == "receipt" else "accuracy"
         base_dir = os.path.join(args.ledger_root, sub)
         dst = os.path.join(base_dir, f"{d}.json")
-        if os.path.exists(dst):
+        if ledger_files.exists(dst):
             if not args.archive_dir:
                 print(f"REFUSING to overwrite {dst} without --archive-dir")
                 return 2
             arc = os.path.join(args.archive_dir, sub)
             os.makedirs(arc, exist_ok=True)
-            shutil.move(dst, os.path.join(arc, f"{d}.json"))
+            on_disk = ledger_files.actual(dst)   # kept compressed, it moves as it is
+            shutil.move(on_disk, os.path.join(arc, os.path.basename(on_disk)))
         os.makedirs(base_dir, exist_ok=True)
         with open(dst, "w") as f:
             json.dump({"document": att.document, "sha256": att.sha256,

@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
+from hope import ledger_files
 from hope.publication.miner_day import miner_day_documents
 from hope.publication.rail import canonical_bytes
 
@@ -66,7 +67,7 @@ def _sha256_of(body) -> str:
 
 
 def _read_envelope(path: str) -> dict:
-    with open(path) as fh:
+    with ledger_files.open_text(path) as fh:
         return json.load(fh)
 
 
@@ -79,7 +80,7 @@ def _feed_days(root: str, feed_dir: str) -> list[str]:
     d = os.path.join(root, feed_dir)
     if not os.path.isdir(d):
         return []
-    return sorted(f[:-5] for f in os.listdir(d)
+    return sorted(f[:-5] for f in ledger_files.listdir(d)
                   if f.endswith(".json") and not f.startswith("_"))
 
 
@@ -162,7 +163,7 @@ def build_mirror_items(ledger_root: str,
             "sha256": env.get("sha256"),
             "prev_sha256": env.get("document", {}).get("prev_sha256"),
             "receipt_sha256": receipt_sha,
-            "receipt_available": bool(receipt_sha) and os.path.exists(
+            "receipt_available": bool(receipt_sha) and ledger_files.exists(
                 os.path.join(ledger_root, "receipts", f"{day}.json")),
         })
         proof = day_proof(ledger_root, day)
@@ -550,7 +551,7 @@ def sync_mirror(ledger_root: str, api_url: str, api_key: str,
         if "file" in it:
             file = it["file"]
             try:
-                st = os.stat(file)
+                st = ledger_files.stat(file)
                 stamp = [st.st_size, int(st.st_mtime)]
             except OSError:
                 stamp = None

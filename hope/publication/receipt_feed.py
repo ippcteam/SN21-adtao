@@ -249,8 +249,9 @@ def run_daily_receipt(
     if not results:
         return ReceiptPublish(False, day_s, skipped_reason="no scored results")
 
+    from hope import ledger_files
     path = receipt_path(root, day_s)
-    if os.path.exists(path):
+    if ledger_files.exists(path):   # compressed or not, a published day is never rewritten
         raise FileExistsError(
             f"receipt for {day_s} already published at {path} — a day once "
             f"published is never rewritten (append-only rail)")

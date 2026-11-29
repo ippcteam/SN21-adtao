@@ -16,7 +16,7 @@ files no step reads again:
 Nothing else: receipts, shadow predictions, fingerprints, standing indexes,
 audits and run records are read again (standings, settle, the 40-day record,
 the release replay, copy precedence) and stay until each reader's window is
-checked.
+checked. Old receipts are kept compressed instead (hope/backtest/ledger_compress.py).
 """
 from __future__ import annotations
 

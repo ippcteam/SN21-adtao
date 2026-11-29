@@ -35,6 +35,7 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Request
 
+from hope import ledger_files
 from hope.publication.miner_day import miner_day_document
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def _safe_day(day: str) -> str:
 
 
 def _read_envelope(path: str):
-    with open(path) as f:
+    with ledger_files.open_text(path) as f:
         return json.load(f)
 
 
@@ -86,7 +87,7 @@ def _absence_reason(root: str, feed_dir: str, day: str) -> dict:
     if not os.path.isdir(d):
         return {"reason": "pre_maturity",
                 "detail": "this feed has never published; nothing has settled yet"}
-    published = sorted(f[:-5] for f in os.listdir(d)
+    published = sorted(f[:-5] for f in ledger_files.listdir(d)
                        if f.endswith(".json") and not f.startswith("_"))
     if not published:
         return {"reason": "pre_maturity",
@@ -114,7 +115,7 @@ async def get_receipt(day: str, request: Request):
     """
     root, safe = _ledger_root(request), _safe_day(day)
     path = os.path.join(root, "receipts", f"{safe}.json")
-    if not os.path.exists(path):
+    if not ledger_files.exists(path):
         raise HTTPException(status_code=404,
                             detail={"day": safe, "feed": "receipt",
                                     **_absence_reason(root, "receipts", safe)})
@@ -174,7 +175,7 @@ async def get_miner_day(day: str, hotkey: str, request: Request):
     """
     root, safe = _ledger_root(request), _safe_day(day)
     path = os.path.join(root, "receipts", f"{safe}.json")
-    if not os.path.exists(path):
+    if not ledger_files.exists(path):
         raise HTTPException(status_code=404,
                             detail={"day": safe, "feed": "receipt",
                                     **_absence_reason(root, "receipts", safe)})
@@ -194,7 +195,7 @@ async def get_day_scores(day: str, request: Request):
     """
     root, safe = _ledger_root(request), _safe_day(day)
     path = os.path.join(root, "receipts", f"{safe}.json")
-    if not os.path.exists(path):
+    if not ledger_files.exists(path):
         raise HTTPException(status_code=404,
                             detail={"day": safe, "feed": "receipt",
                                     **_absence_reason(root, "receipts", safe)})
@@ -338,7 +339,7 @@ async def get_index(request: Request):
             "sha256": acc.get("sha256"),
             "prev_sha256": acc.get("document", {}).get("prev_sha256"),
             "receipt_sha256": receipt_sha,
-            "receipt_available": bool(receipt_sha) and os.path.exists(
+            "receipt_available": bool(receipt_sha) and ledger_files.exists(
                 os.path.join(rec_dir, f"{day}.json")),
         })
     return {"days": rows, "count": len(rows),

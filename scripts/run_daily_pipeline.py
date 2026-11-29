@@ -1271,11 +1271,12 @@ def _load_receipt_entries(ledger_root):
     directory = os.path.join(ledger_root, "receipts")
     if not os.path.isdir(directory):
         return
-    for name in sorted(os.listdir(directory)):
+    from hope import ledger_files
+    for name in sorted(ledger_files.listdir(directory)):
         if not name.endswith(".json") or name.startswith("_"):
             continue
         try:
-            with open(os.path.join(directory, name)) as fh:
+            with ledger_files.open_text(os.path.join(directory, name)) as fh:
                 doc = json.load(fh)
         except (OSError, ValueError):
             continue
@@ -1726,6 +1727,16 @@ def main():
     except Exception as e:
         record["stages"]["ledger_keep"] = {"error": str(e)}
         log(f"[ledger-keep] ERROR (non-fatal) {e}")
+    # 9b. old receipts kept compressed (hope/backtest/ledger_compress.py): with
+    #     SN21_LEDGER_COMPRESS_APPLY=1, otherwise counted (a dry run).
+    try:
+        from hope.backtest.ledger_compress import run_ledger_compress
+        s = run_ledger_compress(args.ledger_root, day)
+        record["stages"]["ledger_compress"] = s
+        log(f"[ledger-compress] {json.dumps(s, default=str)[:900]}")
+    except Exception as e:
+        record["stages"]["ledger_compress"] = {"error": str(e)}
+        log(f"[ledger-compress] ERROR (non-fatal) {e}")
 
     record["elapsed_s"] = round(time.time() - started, 1)
     path = write_run_record(args.ledger_root, record)

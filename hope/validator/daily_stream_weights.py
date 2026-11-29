@@ -43,6 +43,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 
+from hope import ledger_files
 from hope.scoring import chronic_failure, standing_ledger
 from hope.scoring.champion_promotion import (
     PromotionDecision,
@@ -1184,7 +1185,7 @@ def _load_day_fingerprints(root: str, day_name: str, kind: str = "exact") -> dic
         pass
     rpath = os.path.join(root, "receipts", f"{day_name}.json")
     try:
-        with open(rpath) as f:
+        with ledger_files.open_text(rpath) as f:
             envelope = json.load(f)
     except (OSError, ValueError):
         return None
@@ -1214,7 +1215,7 @@ def ensure_fingerprint_indexes(root: str, up_to_day=None) -> int:
     if not os.path.isdir(rdir):
         return 0
     built = 0
-    for name in sorted(os.listdir(rdir)):
+    for name in sorted(ledger_files.listdir(rdir)):
         if not name.endswith(".json") or name.startswith("_"):
             continue
         day_name = name[:-5]
@@ -1355,7 +1356,7 @@ def one_payer_suppression_from_receipts(root: str, day: date, environ,
         if stats is not None:
             stats["receipts_dir"] = True
         days = sorted(
-            name[:-5] for name in os.listdir(receipt_dir_path)
+            name[:-5] for name in ledger_files.listdir(receipt_dir_path)
             if name.endswith(".json") and not name.startswith("_")
         )
         # Two exact tests, run the same way over the same history.
@@ -1680,7 +1681,7 @@ def lineage_from_receipts(root: str, day: date, environ,
 
     receipt_dir_path = os.path.join(root, "receipts")
     try:
-        days = sorted(fn[:-5] for fn in os.listdir(receipt_dir_path)
+        days = sorted(fn[:-5] for fn in ledger_files.listdir(receipt_dir_path)
                       if fn.endswith(".json"))
     except OSError:
         return [], {}
