@@ -24,9 +24,11 @@ from hope.publication.daily_accuracy_runner import publish_day
 from hope.publication.receipt_feed import receipt_path, run_daily_receipt
 from hope.scoring import standing_method as SM
 from hope.scoring.daily_score_flow import HorizonResult
+from hope.scoring.model_line import row_digests
 from hope.scoring.settle_day_flow import SettledHorizon, score_entry_v2
 from hope.validator import daily_stream_weights as W
 from hope.validator.api import daily as api
+from scripts import run_daily_pipeline as rdp
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
 from verify_day import verify_day
@@ -35,6 +37,8 @@ KEY = Ed25519PrivateKey.generate()
 V2 = {"SN21_SETTLE_SCORING_V2": "true"}
 DAYS = [date(2026, 9, 1) + timedelta(days=i) for i in range(4)]
 TODAY = date(2026, 11, 29)
+LINEAGE_ON = {"SN21_LINEAGE_CORR_MIN": "0.98", "SN21_LINEAGE_SIGN_MIN": "0.95", "SN21_LINEAGE_DISTANCE_MAX": "0.05",
+              "SN21_LINEAGE_DISAGREE_MAX": "0.10", "SN21_LINEAGE_PARAMS_VERSION": "test-v1"}
 APPLY = {LC.APPLY_ENV: "1", LC.DAYS_ENV: "86"}   # 1-3 Sep are older than 86 days on 29 Nov; 4 Sep is not
 
 
@@ -82,6 +86,7 @@ def _answers(root):
     return {
         "standing_files": [(d, os.path.basename(p)) for d, p in SM._receipt_files(root, after, 120)],
         "standing_entries": [SM._entries_of(receipt_path(root, str(d))) for d in DAYS],
+        "standings": SM.load_relative_entries(root, after, environ={}, window_days=120),
         "series_days": series_feed.published_receipt_days(root),
         "series": series_feed.load_receipt_metrics(root),
         "mirror_days": mirror_sync._feed_days(root, "receipts"),
@@ -91,7 +96,19 @@ def _answers(root):
         "api_receipt": [asyncio.run(api.get_receipt(str(d), req)) for d in DAYS],
         "api_index": asyncio.run(api.get_index(req)),
         "verify": [verify_day(root, str(d))["ok"] for d in DAYS],
+        # copy precedence: first appearance over every day, the judged day's predictions read whole
+        "lineage": [W.lineage_from_receipts(root, d, LINEAGE_ON, seen) for d in (DAYS[1], after)
+                    for seen in [{}]],
+        "lineage_first_seen": _first_seen(root, after),
+        "performance_page": list(rdp._load_receipt_entries(root)),
+        "model_line": [row_digests(root, str(d), ["alice", "bob", "carol"], {}) for d in DAYS],
     }
+
+
+def _first_seen(root, day):
+    seen: dict = {}
+    W.lineage_from_receipts(root, day, LINEAGE_ON, seen)
+    return seen
 
 
 def test_every_reader_answers_the_same_with_old_receipts_compressed(ledgers):
@@ -103,6 +120,7 @@ def test_every_reader_answers_the_same_with_old_receipts_compressed(ledgers):
     for key in a:
         assert a[key] == b[key], key
     assert b["one_payer"][0] == frozenset({"bob"})
+    assert b["lineage_first_seen"] and b["performance_page"] and b["standings"]
     assert all(b["verify"])
 
 
@@ -174,3 +192,16 @@ def test_a_reader_finds_the_receipt_while_it_is_being_compressed(tmp_path):
     os.remove(p)
     assert json.load(ledger_files.open_text(p)) == want      # only the .gz
     assert ledger_files.listdir(os.path.dirname(p)).count(os.path.basename(p)) == 1
+
+
+def test_every_compressed_receipt_can_be_restored_as_it_was(ledgers, monkeypatch):
+    plain, packed = ledgers
+    assert LC.main(["--restore", "--ledger-root", packed]) == 0       # lists only
+    assert len(LC.compressed(packed)) == 3
+    assert LC.main(["--restore", "--apply", "--ledger-root", packed]) == 0
+    assert LC.compressed(packed) == []
+    for d in DAYS:
+        a, b = receipt_path(plain, str(d)), receipt_path(packed, str(d))
+        assert open(a, "rb").read() == open(b, "rb").read()
+    monkeypatch.setattr(SM, "_rows_of", lambda path: pytest.fail(f"parsed {path} again"))
+    assert SM.ensure_standing_indexes(packed) == 0                    # the index followed it back

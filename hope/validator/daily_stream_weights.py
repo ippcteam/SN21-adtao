@@ -1706,7 +1706,7 @@ def lineage_from_receipts(root: str, day: date, environ,
         path = os.path.join(receipt_dir_path, f"{day_name}.json")
         try:
             if day_name == receipt_day:
-                with open(path) as fh:
+                with ledger_files.open_text(path) as fh:
                     envelope = json.load(fh)
                 metrics = (envelope.get("document") or {}).get("metrics", {})
                 entries = metrics.get("entries", [])

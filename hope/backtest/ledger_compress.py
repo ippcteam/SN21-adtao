@@ -11,6 +11,11 @@ reads each one once more. For each: <day>.json.gz.tmp is written and read back, 
 must equal the plain file's; then it becomes <day>.json.gz, the standing index is pointed at it, and
 <day>.json is removed. Only with SN21_LEDGER_COMPRESS_APPLY=1. Otherwise a dry run: it lists what is due
 and compresses the oldest one in memory to report the ratio, and writes nothing.
+
+The way back: a commit from before hope.ledger_files reads only <day>.json, so it would lose every compressed day
+without a word (and copy precedence would change). Before running such a commit, restore them all:
+  python3 -m hope.backtest.ledger_compress --restore            # lists what it would restore
+  python3 -m hope.backtest.ledger_compress --restore --apply    # each .gz back to <day>.json, same bytes checked
 """
 from __future__ import annotations
 
@@ -132,3 +137,65 @@ def run_ledger_compress(root: str, today: date, environ=os.environ) -> dict:
             out["failed"].append(f"{os.path.basename(p)}: {str(e)[:120]}")
     out["mb_before"], out["mb_after"] = round(before / 1e6, 1), round(after / 1e6, 1)
     return out
+
+
+def restore_one(path: str) -> int:
+    """<path>.gz back to the plain <path>, the same bytes checked, the standing index moved back. Returns the plain
+    size. Raises, leaving the .gz as it was, when the copy does not read back the same."""
+    from hope.scoring.standing_method import _receipt_stamp, restamp_standing_index
+
+    gz, tmp = path + ledger_files.GZ, path + ".restore.tmp"
+    old_stamp = _receipt_stamp(path)
+    try:
+        with gzip.open(gz, "rb") as src, open(tmp, "wb") as dst:
+            h = hashlib.sha256()
+            for chunk in iter(lambda: src.read(CHUNK), b""):
+                h.update(chunk)
+                dst.write(chunk)
+            dst.flush()
+            os.fsync(dst.fileno())
+        with open(tmp, "rb") as back:
+            if _sha256_of(back) != h.hexdigest():
+                raise ValueError(f"{os.path.basename(path)}: the restored copy does not read back the same")
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    os.remove(gz)
+    restamp_standing_index(path, old_stamp)
+    return os.path.getsize(path)
+
+
+def compressed(root: str) -> list[str]:
+    """The plain path of every receipt kept compressed, oldest first."""
+    d = os.path.join(root, "receipts")
+    if not os.path.isdir(d):
+        return []
+    return [os.path.join(d, n[:-len(ledger_files.GZ)]) for n in sorted(os.listdir(d))
+            if n.endswith(".json" + ledger_files.GZ)]
+
+
+def main(argv=None) -> int:
+    import argparse
+    import json
+
+    ap = argparse.ArgumentParser(description="Restore every compressed receipt (before running an older commit).")
+    ap.add_argument("--restore", action="store_true", required=True)
+    ap.add_argument("--apply", action="store_true", help="restore them; without it, only list")
+    ap.add_argument("--ledger-root", default=os.environ.get("SN21_LEDGER_ROOT", "/var/data/sn21/ledger"))
+    a = ap.parse_args(argv)
+    paths = compressed(a.ledger_root)
+    out = {"mode": "apply" if a.apply else "list", "compressed": len(paths), "restored": 0, "failed": []}
+    for p in paths if a.apply else []:
+        try:
+            restore_one(p)
+            out["restored"] += 1
+        except (OSError, ValueError) as e:
+            out["failed"].append(f"{os.path.basename(p)}: {str(e)[:120]}")
+    print(json.dumps(out))
+    return 1 if out["failed"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

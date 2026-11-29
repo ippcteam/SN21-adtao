@@ -157,16 +157,18 @@ def refresh(root: str, save_it: bool = True) -> dict:
     # that grows is folded again.
     seed = "held" not in record
     held = dict(record.get("held") or {})
+    floor = _folded_floor(through)
     for day in shadow.shadow_days(root):
-        now = _day_held(root, day)
         # Also a day written after a later one was folded: until 12 Nov 2026
         # only days after `through` were read, so a catch-up basket written
         # late never counted.
-        new = through is None or day > through or (day not in folded and day >= _folded_floor(through))
+        new = through is None or day > through or (day not in folded and day >= floor)
+        if not new and day < floor:
+            continue
         # And a day folded part-way (a resumed run, a supplement): until 29 Nov
         # 2026 the models written to it after the fold never counted.
-        grown = (not new and not seed and day in folded and day >= _folded_floor(through)
-                 and held.get(day) != now)
+        now = _day_held(root, day)
+        grown = not new and not seed and held.get(day) != now
         if new or grown:
             record = update(record, _ran_on(root, day), day)
             folded.add(day)

@@ -43,6 +43,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from datetime import date, timedelta
 
+from hope import ledger_files
 from hope.scoring import standing_ledger
 from hope.scoring.daily_score_flow import horizon_entry_weight
 from hope.scoring.episode_average import (
@@ -276,7 +277,6 @@ def release_standing_cache() -> None:
 
 
 def _receipt_files(root: str, as_of: date, window_days: int) -> list[tuple[date, str]]:
-    from hope import ledger_files
     d = os.path.join(root, "receipts")
     if not os.path.isdir(d):
         return []
@@ -308,13 +308,11 @@ def _standing_index_path(receipt_path: str) -> str:
 
 
 def _receipt_stamp(path: str) -> list[int]:
-    from hope import ledger_files
     st = ledger_files.stat(path)
     return [st.st_size, st.st_mtime_ns]
 
 
 def _parse_receipt_entries(path: str) -> list[dict]:
-    from hope import ledger_files
     with ledger_files.open_text(path) as f:
         env = json.load(f)
     doc = env.get("document", env) if isinstance(env, dict) else {}
@@ -397,7 +395,6 @@ def ensure_standing_indexes(root: str) -> int:
     """Build the standing index of every receipt that has none or a stale one.
     Called early in the run while the process is light; returns how many were
     built (0 on a warm ledger, so it is free to call daily)."""
-    from hope import ledger_files
     d = os.path.join(root, "receipts")
     if not os.path.isdir(d):
         return 0
@@ -544,7 +541,7 @@ def load_relative_entries(root: str, as_of: date,
     files = _receipt_files(root, as_of, window_days)
     since_key = tuple(sorted((hk, d.isoformat()) for hk, d in (model_since or {}).items()))
     sig = (root, as_of.isoformat(), window_days, by_prediction_day, by_model_epoch, relative,
-           tuple((p, os.path.getmtime(p)) for _, p in files),
+           tuple((p, ledger_files.stat(p).st_mtime) for _, p in files),
            _penalty_signature(root), since_key,
            _tkeys_signature(root) if by_model_epoch else None,
            settle_lag_days(environ), tuple(sorted(field_exclude or ())),
