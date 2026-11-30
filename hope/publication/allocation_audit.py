@@ -179,7 +179,26 @@ def build_document(day: date | str, collapse_audit: dict | None) -> dict:
             "floor": (audit.get("placement") or {}).get("floor"),
             "below": dict((audit.get("placement") or {}).get("below") or {}),
         },
+        # Reported only (30 Nov 2026; hope.scoring.exact_overlap): for each pair
+        # with an earner, the share of the cells both predicted where they
+        # published the same prediction byte for byte and no other miner did.
+        # It changes no weight, group or seat.
+        "exact_overlap": _exact_overlap(audit.get("exact_overlap")),
         "how_to_verify": HOW_TO_VERIFY,
+    }
+
+
+def _exact_overlap(block) -> dict | None:
+    if not isinstance(block, dict):
+        return None
+    return {
+        "receipt_day": block.get("receipt_day"),
+        "miners_compared": block.get("miners"),
+        "pairs": list(block.get("pairs") or []),
+        "acted_on": False,
+        "what": ("cells are (episode, horizon) in the receipt; shared_cells: both predicted; identical_cells: "
+                 "the same prediction byte for byte (canonical JSON) and no other miner published it; "
+                 "share = identical / shared; every row of the receipt; pairs where at least one hotkey earns"),
     }
 
 

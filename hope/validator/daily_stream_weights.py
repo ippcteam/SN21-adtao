@@ -968,8 +968,9 @@ def allocation_from_ledger(
             one_payer_stats.get("groups", 0), len(copy_suppressed))
 
     first_receipt: dict = {}
+    overlap: dict = {}
     lineage_groups, lineage_audit = lineage_from_receipts(
-        root, day, environ, first_seen_days=first_receipt)
+        root, day, environ, first_seen_days=first_receipt, overlap=overlap)
     for hk, seen in ((one_payer_stats or {}).get("seniority") or {}).items():
         if isinstance(seen, str) and (hk not in first_receipt or seen < first_receipt[hk]):
             first_receipt[hk] = seen
@@ -1094,7 +1095,8 @@ def allocation_from_ledger(
         standings_absolute={hk: _absolute[hk] for hk in alloc.standings if hk in _absolute},
         collapse_audit={**alloc.collapse_audit,
                         "standings": standings_block(alloc.standings, _absolute),
-                        "placement": _placement},
+                        "placement": _placement,
+                        **_exact_overlap_block(overlap, alloc.weights)},
     )
     if evicted and not alloc.gated and alloc.earning_set_size == 0:
         counterfactual = compute_daily_allocation(
@@ -1662,8 +1664,17 @@ def copy_exempt_hotkeys(environ) -> frozenset:
             | exempt_hotkeys_from(environ))
 
 
+def _exact_overlap_block(overlap: Mapping, weights: Mapping) -> dict:
+    """The audit's exact_overlap block: pairs with an earner, reported only. Empty when nothing was measured."""
+    if not overlap:
+        return {}
+    from hope.scoring.exact_overlap import earning_pairs
+    return {"exact_overlap": {"receipt_day": overlap.get("receipt_day"), "miners": overlap.get("miners"),
+                              "pairs": earning_pairs(overlap, weights)}}
+
+
 def lineage_from_receipts(root: str, day: date, environ,
-                          first_seen_days: dict | None = None):
+                          first_seen_days: dict | None = None, overlap: dict | None = None):
     """(groups, pairwise_audit) for `day`, from the published receipts.
 
     Reads the same documents a miner reads, so any grouping this produces can
@@ -1735,6 +1746,10 @@ def lineage_from_receipts(root: str, day: date, environ,
     if not scoped:
         logger.warning("[lineage] no current-model map — pair signals fall "
                        "back to every row on the receipt")
+    if overlap is not None and receipt_entries:
+        # Reported only (hope.scoring.exact_overlap): every row of the judged receipt, as anyone can recompute.
+        from hope.scoring.exact_overlap import pair_overlaps
+        overlap.update(pair_overlaps(receipt_entries), receipt_day=receipt_day)
     predictions = predictions_from_receipt(
         receipt_entries, current_digest if scoped else None)
 
