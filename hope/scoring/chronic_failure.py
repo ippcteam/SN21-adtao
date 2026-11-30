@@ -677,8 +677,15 @@ def observe_day(
     day_runs: Mapping[str, tuple],
     params: ChronicFailureParams = ChronicFailureParams(),
     cancelled: Iterable[tuple] = (),
+    late: bool = False,
 ) -> EvictionDecision:
     """Fold one day's EXECUTION RESULTS into the liveness state machine.
+
+    `late`: a day folded after a later day was already observed (a missed day whose catch-up succeeded after
+    the next day's run; daily_loop.liveness_late_days). Its strikes and clean runs are recorded with its own
+    day, so its strikes count in the window from then on, but it decides nothing by itself: it never evicts,
+    never reinstates and never retracts, since the later days were judged without it and a clean run on it
+    would end an eviction made after it (30 Nov 2026, the rule for KzoNlmEF's second gap).
 
     `cancelled`: (day, hotkey) pairs whose absence charge was cancelled as our
     failure (apply_cancellations). Such a day is never a strike when it is
@@ -719,7 +726,7 @@ def observe_day(
     # not enforced, not a previous eviction, and it no longer cuts the strike
     # window (which reaches back as far as the published window does).
     eff = params.effective_from
-    if eff is not None and day >= eff:
+    if eff is not None and day >= eff and not late:
         for hotkey in sorted(new_states):
             st = new_states[hotkey]
             if ((st.evicted_on is not None and st.evicted_on < eff)
@@ -765,6 +772,8 @@ def observe_day(
             excluded_today.append(hotkey)
 
         st = new_states.get(hotkey) or EvictionState(hotkey=hotkey)
+        if late:
+            continue
 
         # RETRACTION: the day's operative result flipped away from a strike
         # (a same-day re-run recovered) and today's own eviction was caused

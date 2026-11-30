@@ -121,6 +121,38 @@ def liveness_days_to_observe(
     return out
 
 
+def liveness_late_days(
+    shadow_root: str,
+    prior_events,
+    day: date,
+    lookback_days: int = LIVENESS_LOOKBACK_DAYS,
+) -> list:
+    """Shadow days before the floor that were never observed, within the reach, ascending.
+
+    A catch-up runs the oldest missed day first, but when it fails and the next day's run goes ahead, the
+    missed day lands on disk after a later day was observed: it sits before the floor and
+    liveness_days_to_observe never folds it, so its failed runs were never strikes. These days are folded
+    late (chronic_failure.observe_day(late=True)): their strikes count, and they never end or make an
+    eviction by themselves (30 Nov 2026). A day with any observation already recorded is not late.
+    """
+    from hope.backtest.shadow import shadow_days
+    from hope.scoring.chronic_failure import OBSERVATION_KINDS
+
+    observed = {e.day for e in prior_events if e.kind in OBSERVATION_KINDS}
+    if not observed:
+        return []
+    floor, start = max(observed), day - timedelta(days=int(lookback_days))
+    out = []
+    for name in shadow_days(shadow_root):
+        try:
+            d = date.fromisoformat(name)
+        except ValueError:
+            continue
+        if start <= d < floor and d not in observed:
+            out.append(d)
+    return out
+
+
 # ---- capture-state persistence ([D9]) ----------------------------------------
 
 def _collateral_dir(ledger_root: str) -> str:
@@ -380,7 +412,8 @@ def run_daily_loop(
             window_days=params.window_days + liveness_lookback_days)
         days = liveness_days_to_observe(shadow_root, prior_events, day,
                                         liveness_lookback_days)
-        if not days:
+        late_days = liveness_late_days(shadow_root, prior_events, day, liveness_lookback_days)
+        if not days and not late_days:
             summary["liveness"] = {
                 "skipped": f"no shadow day the subnet ran on or before {day} "
                            f"within the {liveness_lookback_days}-day reach",
@@ -411,14 +444,14 @@ def run_daily_loop(
             log.extend(undo.events)
             emitted.extend(undo.events)
             retracted.extend(undo.retracted)
-            for d in days:
+            for d, late in [(d, True) for d in late_days] + [(d, False) for d in days]:
                 runs = day_run_status(shadow_root, str(d))
                 # "Delivered nothing usable" counts from the rule's first day,
                 # so one eviction window is never judged by two definitions.
                 if params.effective_from is None or d >= params.effective_from:
                     runs = cf.with_delivery(runs, day_coverage(shadow_root, str(d)))
                 observed += len(runs)
-                decision = cf.observe_day(states, log, d, runs, params, cancelled=cancelled)
+                decision = cf.observe_day(states, log, d, runs, params, cancelled=cancelled, late=late)
                 states = decision.states
                 log.extend(decision.events)
                 emitted.extend(decision.events)
@@ -440,6 +473,7 @@ def run_daily_loop(
             standing_ledger.save_eviction_states(ledger_root, states)
             summary["liveness"] = {
                 "shadow_days_observed": [str(d) for d in days],
+                "late_days_observed": [str(d) for d in late_days],
                 "models_observed": observed,
                 "strikes": len(struck),
                 "struck": struck,
