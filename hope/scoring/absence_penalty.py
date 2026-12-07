@@ -232,7 +232,8 @@ def operator_fault(error: str | None, wall_budget_s: int | None = None,
     penalty simply never asked. Now it asks.
 
     OURS: the image could not be pulled, the host had no disk, the sandbox
-    was unavailable — the model never got a fair chance to run.
+    was unavailable, or our executor raised while running the model
+    (shadow.EXECUTOR_ERROR_PREFIX) — the model never got a fair chance to run.
 
     A REFUSED PULL (the registry answered 401, 403 or 404 to an anonymous
     request for the image) is ours too, except on a basket `day` on or after
@@ -256,7 +257,7 @@ def operator_fault(error: str | None, wall_budget_s: int | None = None,
     if refusal_is_miners(err, day, refusal_from):
         return False
     for marker in ("pull_failed", "pull_refused", "pull timeout>", "disk_low",
-                   "sandbox_not_available"):
+                   "sandbox_not_available", "executor_error"):
         if err.startswith(marker):
             return True
     if err.startswith("timeout>") and wall_budget_s:

@@ -46,6 +46,10 @@ RUN_MARKER = "_run.json"
 # from a hotkey that had no model to run that day (its own absence).
 RUN_PLAN = "_plan.json"
 
+# The error a model's line carries when OUR executor raised while running it
+# (absence_penalty.operator_fault reads it as ours).
+EXECUTOR_ERROR_PREFIX = "executor_error:"
+
 # Shadow day directories are named by the BASKET day (BD-<day> minus the
 # prefix), never by the day the script happened to execute.
 _DAY_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -370,9 +374,9 @@ def run_shadow_day(day: str, episodes: list[dict], models: Iterable[ShadowModel]
     """Execute every admitted model against the day's basket; ledger each.
 
     Models run `workers` at a time (see shadow_workers). The ledger is
-    written from this thread, in submission order, as each result lands —
-    record_day appends one file per model, so the order only decides which
-    line is written first, never what it says."""
+    written from this thread as each result lands — record_day appends one
+    file per model, so the order only decides which line is written first,
+    never what it says."""
     models = list(models)
     workers = shadow_workers() if workers is None else max(1, int(workers))
     summary = {}
@@ -385,16 +389,29 @@ def run_shadow_day(day: str, episodes: list[dict], models: Iterable[ShadowModel]
                              "duration_s": getattr(res, "duration_s", None),
                              "peak_rss_mb": getattr(res, "peak_rss_mb", None)}
 
+    def _run(m):
+        # One model's run never ends the day: a runner that raises is recorded
+        # as our failure for that model alone (EXECUTOR_ERROR_PREFIX is an
+        # operator fault: no charge, no strike) and the other models still run.
+        try:
+            return runner(m, episodes)
+        except Exception as exc:  # noqa: BLE001 - recorded on the model's line
+            return RunResult(ok=False, episodes_in=len(episodes),
+                             error=f"{EXECUTOR_ERROR_PREFIX} {type(exc).__name__}: {exc}"[:500])
+
     if workers > 1 and len(models) > 1:
-        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import ThreadPoolExecutor, as_completed
         with ThreadPoolExecutor(max_workers=workers,
                                 thread_name_prefix="sn21-shadow") as pool:
-            futures = [(m, pool.submit(runner, m, episodes)) for m in models]
-            for m, fut in futures:
-                _note(m, fut.result())
+            futures = {pool.submit(_run, m): m for m in models}
+            # Each line is written when its model finishes, not in the order
+            # submitted: a model stuck on a slow pull no longer holds back the
+            # records of the models that finished behind it.
+            for fut in as_completed(futures):
+                _note(futures[fut], fut.result())
     else:
         for m in models:
-            _note(m, runner(m, episodes))
+            _note(m, _run(m))
     # Marker last: the day is "run" once every admitted model has been
     # attempted. A zero-model day still marks, so liveness can tell it
     # apart from a day nobody ever launched.

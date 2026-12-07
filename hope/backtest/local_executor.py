@@ -19,6 +19,7 @@ carries the pinned `repo@digest`, which splits cleanly.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shutil
@@ -63,6 +64,10 @@ def _wall_timeout(environ=os.environ) -> int:
 
 # Refuse to unpack an image when free disk is below this — a multi-GB ML image
 # on a small ephemeral volume evicted the whole service (observed 2026-08-11).
+# A run that failed because of what the image or its output holds.
+# Not an operator fault (absence_penalty.operator_fault): the miner's.
+MODEL_ERROR_PREFIX = "model_error:"
+
 MIN_FREE_DISK_BYTES = 2 << 30    # 2 GB headroom
 
 # One unpack at a time (see run_basket_local): the disk check is only true
@@ -178,8 +183,23 @@ def run_basket_local(
                           if getattr(exc, "refused", None) else "pull_failed:")
                 return RunResult(ok=False, error=f"{prefix} {exc}",
                                  episodes_in=len(eps))
+            except (OSError, http.client.HTTPException) as exc:
+                # The network or the disk failed under the pull (a connection
+                # reset, a timeout, a short read). The registry client wraps
+                # only HTTP status errors as PullError; this is a failed pull
+                # like any other: ours, never the miner's.
+                return RunResult(ok=False, episodes_in=len(eps),
+                                 error=f"pull_failed: {type(exc).__name__}: {exc}"[:500])
 
-        argv = _resolve_entrypoint(image, entrypoint_override)
+        # From here on our code reads what the miner shipped (the image's
+        # config, then the model's output). If that makes our code raise, the
+        # failure is the model's (MODEL_ERROR_PREFIX: charged like a crash),
+        # never an operator fault a miner could bring about on purpose.
+        try:
+            argv = _resolve_entrypoint(image, entrypoint_override)
+        except Exception as exc:  # noqa: BLE001 - recorded on the model's line
+            return RunResult(ok=False, episodes_in=len(eps),
+                             error=f"{MODEL_ERROR_PREFIX} entrypoint unreadable: {type(exc).__name__}: {exc}"[:500])
         if argv is None:
             return RunResult(ok=False, error="no runnable entrypoint in image",
                              episodes_in=len(eps))
@@ -203,7 +223,11 @@ def run_basket_local(
             return RunResult(ok=False, error=result.error, episodes_in=len(eps),
                              duration_s=_took, peak_rss_mb=_peak)
 
-        preds = _parse_output(result.stdout, ids, required_horizons(eps))
+        try:
+            preds = _parse_output(result.stdout, ids, required_horizons(eps))
+        except Exception as exc:  # noqa: BLE001 - recorded on the model's line
+            return RunResult(ok=False, episodes_in=len(eps), duration_s=_took, peak_rss_mb=_peak,
+                             error=f"{MODEL_ERROR_PREFIX} output unreadable: {type(exc).__name__}: {exc}"[:500])
         return RunResult(ok=True, predictions=preds,
                          episodes_in=len(eps), predictions_out=len(preds),
                          duration_s=_took, peak_rss_mb=_peak)
