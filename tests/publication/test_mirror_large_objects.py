@@ -176,6 +176,28 @@ class TestEveryMinerGetsItsSlice:
         assert {p for p in mirror.posted if "/miner/" in p} == SLICES
 
 
+    def test_missing_slices_are_sent_next_run_though_the_mirror_holds_the_receipt(self, mirror, monkeypatch):
+        """The receipt uploads, a slice batch fails; from then on the mirror
+        answers that it holds the receipt. The next run still owes the slices:
+        it sends them, and does not upload the receipt a second time."""
+        mirror.fail_slice_batches = True
+        with pytest.raises(mirror_sync.MirrorSyncError):
+            mirror.run()
+        assert not [p for p in mirror.posted if "/miner/" in p]
+
+        monkeypatch.setattr(mirror_sync, "_mirror_has",
+                            lambda api_url, path, **k: path == RECEIPT)
+        mirror.fail_slice_batches = False
+        mirror.uploads.clear()
+        out = mirror.run()
+        assert {p for p in mirror.posted if "/miner/" in p} == SLICES
+        assert mirror.uploads == [] and out["success"]
+
+        mirror.posted.clear()                 # and a third run owes nothing
+        mirror.run()
+        assert mirror.uploads == [] and not [p for p in mirror.posted if "/miner/" in p]
+
+
 class TestSmallReceiptsAreUnchanged:
     def test_under_the_threshold_it_is_posted_inline_without_slices(self, mirror, monkeypatch):
         monkeypatch.setattr(mirror_sync, "LARGE_OBJECT_BYTES", 10 ** 9)

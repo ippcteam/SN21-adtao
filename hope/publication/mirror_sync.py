@@ -428,6 +428,12 @@ def _ship_object(api_url: str, api_key: str, path: str, raw: bytes,
 _FILES_KEY = "_files"
 
 
+# Receipts the mirror may hold whose per-miner slices did not all arrive. Kept in
+# the shipped record (never a mirrored path), so the next run renders the slices
+# again instead of taking the receipt as done because the mirror holds it.
+_SLICES_OWED_KEY = "_slices_owed"
+
+
 def _shipped_path(ledger_root: str) -> str:
     return os.path.join(ledger_root, "_mirror_shipped.json")
 
@@ -530,6 +536,7 @@ def sync_mirror(ledger_root: str, api_url: str, api_key: str,
     # then skipped WITHOUT being read: the only receipts that are parsed on
     # a normal day are the ones that are new.
     files: dict = dict(shipped.get(_FILES_KEY) or {})
+    owed: set = set(shipped.get(_SLICES_OWED_KEY) or [])
     # Kept beside the items, never inside them: the ingest endpoint validates
     # the item shape, so an extra key would travel to the mirror and could be
     # rejected there.
@@ -557,7 +564,8 @@ def sync_mirror(ledger_root: str, api_url: str, api_key: str,
                 stamp = None
             cached = files.get(path)
             if (stamp is not None and cached and list(cached[:2]) == stamp
-                    and _is_immutable(path) and shipped.get(path) == cached[2]):
+                    and _is_immutable(path) and shipped.get(path) == cached[2]
+                    and path not in owed):
                 digest_of[path] = cached[2]
                 skipped.append(path)
                 continue
@@ -575,14 +583,15 @@ def sync_mirror(ledger_root: str, api_url: str, api_key: str,
             files[path] = [stamp[0], stamp[1], digest]
         digest_of[path] = digest
         envelope_sha = body.get("sha256") if isinstance(body, dict) else None
-        if _is_immutable(path):
+        if _is_immutable(path) and path not in owed:
             if shipped.get(path) == digest:
                 skipped.append(path)
                 continue
             # No record, but the mirror may already hold it from before this
             # bookkeeping existed — which is true of every receipt published
             # so far, including the ones too large to re-upload. Ask before
-            # sending.
+            # sending. (A receipt that still owes slices is never taken as
+            # done here: the mirror holding it says nothing about its slices.)
             if _mirror_has(api_url, path, expected_sha=envelope_sha):
                 shipped[path] = digest
                 adopted.append(path)
@@ -678,14 +687,18 @@ def sync_mirror(ledger_root: str, api_url: str, api_key: str,
                 del body
                 _post_batched(slices)
                 del slices
-        try:
-            _ship_object(api_url, api_key, path, raw, envelope_sha, summary,
-                         timeout)
-        except Exception as e:
-            failed.append({"batch": f"object:{path}", "paths": [path],
-                           "error": str(e)})
-            continue
-        stored += 1
+        # A receipt that only owes slices is not uploaded a second time when
+        # the mirror already holds these exact bytes.
+        held = path in owed and _mirror_has(api_url, path, expected_sha=envelope_sha)
+        if not held:
+            try:
+                _ship_object(api_url, api_key, path, raw, envelope_sha, summary,
+                             timeout)
+            except Exception as e:
+                failed.append({"batch": f"object:{path}", "paths": [path],
+                               "error": str(e)})
+                continue
+            stored += 1
         # A receipt counts as shipped only together with its miner slices.
         # Slices are rendered only for receipts a run sends, so recording the
         # receipt while one of its slices failed would leave that slice
@@ -698,8 +711,16 @@ def sync_mirror(ledger_root: str, api_url: str, api_key: str,
             for p in failed_paths | rejected_paths)
         if _is_immutable(path) and path in digest_of and slices_ok:
             confirmed[path] = digest_of[path]
+        if slice_prefix is not None:
+            # The receipt is on the mirror now. Until every slice is too, it
+            # stays owed, so the next run renders and sends the missing ones.
+            (owed.discard if slices_ok else owed.add)(path)
     if files:
         confirmed[_FILES_KEY] = files
+    if owed:
+        confirmed[_SLICES_OWED_KEY] = sorted(owed)
+    else:
+        confirmed.pop(_SLICES_OWED_KEY, None)
     _record_shipped(ledger_root, confirmed)
     summary = {"success": not failed, "stored": stored, "rejected": rejected,
                "items_sent": items_sent, "posts": posts,
