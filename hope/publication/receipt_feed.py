@@ -91,6 +91,7 @@ def build_receipt_metrics(
     transition_map: dict | None = None,
     predicted_on_map: dict | None = None,
     model_map: dict | None = None,
+    run_map: dict | None = None,
 ) -> dict:
     """The receipt payload. Deterministic: every list sorted on a total key,
     every float already rounded upstream — two validators building from the
@@ -161,6 +162,11 @@ def build_receipt_metrics(
             # the store still byte-match. UNKNOWN = payload had no key.
             **({"transition_key": transition_map.get(eid, "UNKNOWN")}
                if transition_map is not None else {}),
+            # A prediction made by a later run of its basket day: "resumed"
+            # (the first run was cut off before this model) or "retry" (it
+            # failed on our side and was run again). Absent: the day's first
+            # run, from the receipt of 2026-12-09; older receipts can't say.
+            **({"run": run} if (run := _later_run(run_map, predicted_on_map, eid, miner)) else {}),
         })
 
     # The formula version must be read from the SAME environment the settle
@@ -205,6 +211,14 @@ def build_receipt_metrics(
     }
 
 
+def _later_run(run_map, predicted_on_map, eid, miner) -> str | None:
+    """The later run that made this entry's prediction, from
+    {(basket day, hotkey): kind}; None for a first-run prediction."""
+    if not run_map or predicted_on_map is None or eid not in predicted_on_map:
+        return None
+    return run_map.get((str(predicted_on_map[eid]), miner))
+
+
 @dataclass(frozen=True)
 class ReceiptPublish:
     published: bool
@@ -236,6 +250,7 @@ def run_daily_receipt(
     transition_map: dict | None = None,
     predicted_on_map: dict | None = None,
     model_map: dict | None = None,
+    run_map: dict | None = None,
 ) -> ReceiptPublish:
     """Publish the day's receipt. Append-only; a republished day raises.
 
@@ -262,7 +277,7 @@ def run_daily_receipt(
                                     censored=censored,
                                     transition_map=transition_map,
                                     predicted_on_map=predicted_on_map,
-                                    model_map=model_map)
+                                    model_map=model_map, run_map=run_map)
     doc = build_document(RECEIPT_FEED_NAME, day_s, metrics, generated_at,
                          prev_sha256=(head or {}).get("sha256"))
     att = attest(doc, signing_key)

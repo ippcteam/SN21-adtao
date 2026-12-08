@@ -45,6 +45,10 @@ RUN_MARKER = "_run.json"
 # on a day cut off part way it tells a model the run never reached (ours)
 # from a hotkey that had no model to run that day (its own absence).
 RUN_PLAN = "_plan.json"
+# Every run of the day after the first (resumed after a cut, or a retry of
+# models that failed on our side), with the hotkeys each set out to run.
+LATER_RUNS = "_runs.json"
+LATER_RUN_KINDS = ("resumed", "retry")
 
 # The error a model's line carries when OUR executor raised while running it
 # (absence_penalty.operator_fault reads it as ours).
@@ -196,6 +200,45 @@ def record_run_plan(root: str, day: str, hotkeys) -> str:
         json.dump({"day": day, "hotkeys": plan}, f)
     os.replace(path + ".tmp", path)
     return path
+
+
+def record_later_run(root: str, day: str, kind: str, hotkeys) -> str:
+    """Note a run of the day after its first one: `kind` is "resumed" (the
+    first run was cut off; these are the models it never reached) or "retry"
+    (these failed on our side and are run again). Written before the models
+    run, so a run cut off again still says which models it set out to run.
+    Appended, never replaced: the receipt reads it to mark each entry whose
+    prediction came from a later run."""
+    if kind not in LATER_RUN_KINDS:
+        raise ValueError(f"unknown run kind {kind!r}")
+    d = shadow_dir(root, day)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, LATER_RUNS)
+    runs = _read_later_runs(path)
+    runs.append({"run": kind, "hotkeys": sorted(set(hotkeys))})
+    with open(path + ".tmp", "w") as f:
+        json.dump({"day": day, "runs": runs}, f)
+    os.replace(path + ".tmp", path)
+    return path
+
+
+def _read_later_runs(path: str) -> list:
+    try:
+        with open(path) as f:
+            return list(json.load(f)["runs"])
+    except FileNotFoundError:
+        return []
+
+
+def later_run_hotkeys(root: str, day: str) -> dict:
+    """{hotkey: "resumed" | "retry"} for the models a later run of the day ran;
+    the last run that named a hotkey wins, as its last ledger line does. Empty
+    when the day ran once (or before later runs were recorded, 8 Dec 2026)."""
+    out = {}
+    for run in _read_later_runs(os.path.join(shadow_dir(root, day), LATER_RUNS)):
+        for hk in run["hotkeys"]:
+            out[hk] = run["run"]
+    return out
 
 
 def day_plan(root: str, day: str) -> set | None:

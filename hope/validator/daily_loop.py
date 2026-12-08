@@ -598,6 +598,15 @@ def run_daily_loop(
                           f"publishing without predicted_on", flush=True)
                     _predicted_on_map = None
 
+            # Which entries' predictions came from a later run of their basket
+            # day (resumed after a cut, or a retry of a failure on our side).
+            _run_map = None
+            if _predicted_on_map:
+                from hope.backtest import shadow as _shadow_store
+                _run_map = {(d, hk): kind
+                            for d in sorted({str(v) for v in _predicted_on_map.values()})
+                            for hk, kind in _shadow_store.later_run_hotkeys(shadow_root, d).items()}
+
             # RECEIPT FIRST, deliberately: the accuracy document embeds the
             # receipt's sha256 and the chain anchors the accuracy document,
             # so one anchor covers both (governance ruling 2026-08-05: miners must be able
@@ -617,6 +626,7 @@ def run_daily_loop(
                                 else None),
                 predicted_on_map=_predicted_on_map,
                 model_map=prediction_models,
+                run_map=_run_map,
             )
             summary["receipt"] = {"published": receipt.published,
                                   "sha256": receipt.sha256,

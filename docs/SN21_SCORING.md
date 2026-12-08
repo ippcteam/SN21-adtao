@@ -452,6 +452,18 @@ and the producing image as `model` (short digest, from 15 September 2026);
 for older receipts the prediction day is the basket the episode was released
 in, or `finalized_on − horizon − 3`.
 
+From the receipt of 9 December 2026, an entry whose prediction was made by a
+later run of its basket day carries `run`:
+
+- `"resumed"`: the day's first run stopped before it reached your model, and a
+  later run finished the day;
+- `"retry"`: your model failed on our side (a failed pull, low disk, our own
+  limit) with no predictions, and was run again.
+
+An entry without `run` came from the day's first run. Each later run is noted
+when it starts, so this covers basket days that have runs after 8 December 2026.
+Receipts published before 9 December 2026 don't say which run made a prediction.
+
 Effective date: **the daily run of 2026-09-17** and every run after it.
 Applied forward, never retroactively: no published score, receipt or past
 weight changes. The parameters in force are published in each day's

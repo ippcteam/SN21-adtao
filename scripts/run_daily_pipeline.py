@@ -490,6 +490,7 @@ def stage_shadow(ledger_root, basket_key, episodes, include_reference):
         models = [m for m in models if m.hotkey in retry]
         log(f"[shadow] {day} finished, {len(models)} model(s) failed on our side "
             "with no predictions: running those again")
+        _shadow_store.record_later_run(ledger_root, day, "retry", [m.hotkey for m in models])
         run_basket = basket_runner()
         summary = run_shadow_day(day, episodes, models, lambda m, eps: run_basket(m.image_digest, eps),
                                  ledger_root)
@@ -527,6 +528,7 @@ def stage_shadow(ledger_root, basket_key, episodes, include_reference):
         models = [m for m in models if m.hotkey not in done]
         log(f"[shadow] resuming {day}: {len(done)} model(s) already ran, "
             f"{len(models)} to run")
+        _shadow_store.record_later_run(ledger_root, day, "resumed", [m.hotkey for m in models])
     run_basket = basket_runner()
 
     def runner(m, eps):
