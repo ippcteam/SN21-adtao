@@ -4,26 +4,29 @@
 | :---- | :---- |
 | **Audience** | Miners |
 | **Status** | Authoritative training path for the daily stream |
-| **Last updated** | 2026-11-19 |
+| **Last updated** | 2026-12-08 |
 | **Prerequisites** | Registered hotkey ([quickstart §2](./miner_quickstart.md)) |
 
 One route from published data to a container the subnet will run. Six steps,
 each with the exact command. If a step needs something that does not exist
 yet, it says so rather than inventing a CLI.
 
-> **From 19 Nov 2026, train on v5, v6 and v7 together** (section 1). v7
-> (`training-v7-2026-11`) adds the next windows, **21 Sep – 4 Oct 2026**, in
-> v5's shape and under v5's rules, and is the first slice with **the two
-> payload corrections applied**, as in live payloads (below). v6
+> **From 8 Dec 2026, train on v5, v6, v7 and v8 together** (section 1). v8
+> (`training-v8-2026-12`) adds the next windows, **5 – 18 Oct 2026**, in v7's
+> shape, and is the first slice in which **each action in a combined bundle
+> is its own change** on every record, as in live payloads from 2026-12-01
+> ([MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md#each-action-in-a-combined-bundle-is-its-own-change-payload-correction-effective-2026-12-01)).
+> v7 (`training-v7-2026-11`) covers **21 Sep – 4 Oct 2026** and is the first
+> slice with **the two payload corrections applied** (below). v6
 > (`training-v6-2026-11`) covers **15 Aug – 20 Sep 2026** and v5
-> (`training-v5-2026-10`) keeps v4's windows (15 Jun – 14 Aug). All three are
+> (`training-v5-2026-10`) keeps v4's windows (15 Jun – 14 Aug). All four are
 > Search campaigns only, with the change descriptions, account context and
 > measurement rules that apply from the run of 2026-10-30.
 >
 > **From the run of 2026-11-07, two payload fields are corrected**: a target on
 > Maximize Conversion Value is sent as ROAS, and `conversion_value_micros` is
-> in micros (so `avg_roas` is a real ratio). v7 carries the corrected values;
-> v6 and earlier carry the old ones. How to line them up:
+> in micros (so `avg_roas` is a real ratio). v7 and v8 carry the corrected
+> values; v6 and earlier carry the old ones. How to line them up:
 > [MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md#two-payload-corrections-published-2026-10-31-effective-2026-11-07).
 >
 > **What you are training on, plainly.** **v4**
@@ -71,7 +74,8 @@ yet, it says so rather than inventing a CLI.
 > | :---- | :---- | :---- |
 > | v6 | 2026-08-15 – 2026-09-20 | published 2026-11-03 |
 > | v7 | 2026-09-21 – 2026-10-04 | published 2026-11-19 |
-> | v8 | 2026-10-05 – 2026-10-18 | 2026-12-03 |
+> | v8 | 2026-10-05 – 2026-10-18 | published 2026-12-08 |
+> | v9 | 2026-10-19 – 2026-11-01 | 2026-12-17 |
 >
 > and every 2 weeks after that. A date can move by a few days when the checks
 > before publishing find something to fix; the new date is posted here first.
@@ -88,6 +92,32 @@ yet, it says so rather than inventing a CLI.
 > exactly as published. Each slice's `_manifest` says which codes it uses.
 
 ## 1. Get the data
+
+**Training data v8: the next windows (published 2026-12-08):**
+5,286 episodes, windows **2026-10-05 – 2026-10-18**, gzipped JSONL (22 MB;
+267 MB unpacked), first line a `_manifest`. The same record shape and label
+rules as v7, with one difference:
+
+- **Each action in a combined bundle is its own change**, on every record,
+  as in live payloads from the run of 2026-12-01: its own `type` and its own
+  `magnitude`, and a target's metric from the campaign's own bid strategy
+  (MINER_MODEL_SPEC.md, "Each action in a combined bundle is its own
+  change"). v7 and earlier carry the old form: inside a combined bundle, read
+  an action's `type` and `magnitude` as the bundle's.
+- The two payload corrections from the run of 2026-11-07 are applied, as in
+  v7. **Search campaigns only**; every record has all three horizons.
+
+Codes in v8 are new to this slice: records cannot be joined to v7 or earlier.
+Shared negative-list changes and Performance Max episodes are not in v8 (the
+first shared-list episodes are from the week of 19 Oct; they come with v9,
+about 17 Dec). The held-out evaluation set has moved to windows after
+2026-10-18.
+
+```bash
+curl -L -o SN21_training_v8.jsonl.gz \
+  https://github.com/ippcteam/SN21-adtao/releases/download/training-v8-2026-12/SN21_training_v8.jsonl.gz
+gunzip SN21_training_v8.jsonl.gz
+```
 
 **Training data v7: the next windows (published 2026-11-19):**
 5,982 episodes, windows **2026-09-21 – 2026-10-04**, gzipped JSONL (27 MB;

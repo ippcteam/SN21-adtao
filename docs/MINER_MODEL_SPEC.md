@@ -469,10 +469,10 @@ inside bundles.
 **Not changed.** Each action's `scope` and `entity_level` still say
 `campaign`, and `descriptor` is unchanged.
 
-**Training data.** v7 and earlier, and any training records for changes made
-before the date, carry the old form: inside a combined bundle, read an
-action's `type` and `magnitude` as the bundle's, not the action's. The old
-records do not hold enough to correct them.
+**Training data.** v8 (published 2026-12-08) and later carry the corrected
+form on every record. v7 and earlier carry the old form: inside a combined
+bundle, read an action's `type` and `magnitude` as the bundle's, not the
+action's. The old records do not hold enough to correct them.
 
 ### `account_state.goal_basis` — which efficiency metric you are scored on
 
