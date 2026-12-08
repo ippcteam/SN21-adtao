@@ -79,3 +79,16 @@ def test_a_receipt_with_no_later_runs_is_byte_identical_to_before():
     before = json.dumps(_entries(None), sort_keys=True)
     assert json.dumps(_entries({}, runs_recorded=[]), sort_keys=True) == before
     assert '"run"' not in before and "runs_recorded_for" not in before
+
+
+def test_a_retry_on_a_day_first_run_before_records_were_kept_leaves_it_unlisted(tmp_path, monkeypatch):
+    root, ran = str(tmp_path), []
+    _setup(monkeypatch, ran)
+    shadow.record_day(root, DAY, ShadowModel("a", "r@sha256:a", "x"),
+                      RunResult(ok=True, predictions={"e1": {}}, episodes_in=2, predictions_out=1))
+    shadow.record_day(root, DAY, ShadowModel("b", "r@sha256:b", "x"),
+                      RunResult(ok=False, error="disk_low: 1500 MB free", episodes_in=2, predictions_out=0))
+    shadow.record_run_marker(root, DAY, 2, 2)
+    P.stage_shadow(root, f"BD-{DAY}", EPS, include_reference=False)
+    assert shadow.later_run_hotkeys(root, DAY) == {"b": "retry"}
+    assert not shadow.runs_recorded(root, DAY)

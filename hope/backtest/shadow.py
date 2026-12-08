@@ -214,10 +214,10 @@ def record_later_run(root: str, day: str, kind: str, hotkeys) -> str:
     d = shadow_dir(root, day)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, LATER_RUNS)
-    runs = _read_later_runs(path)
-    runs.append({"run": kind, "hotkeys": sorted(set(hotkeys))})
+    rec = _read_record(path) or {"day": day}
+    rec["runs"] = list(rec.get("runs") or []) + [{"run": kind, "hotkeys": sorted(set(hotkeys))}]
     with open(path + ".tmp", "w") as f:
-        json.dump({"day": day, "runs": runs}, f)
+        json.dump(rec, f)
     os.replace(path + ".tmp", path)
     return path
 
@@ -233,24 +233,33 @@ def open_run_record(root: str, day: str) -> str:
     path = os.path.join(d, LATER_RUNS)
     if not os.path.exists(path):
         with open(path + ".tmp", "w") as f:
-            json.dump({"day": day, "runs": []}, f)
+            json.dump({"day": day, "opened_by": "first", "runs": []}, f)
         os.replace(path + ".tmp", path)
     return path
 
 
 def runs_recorded(root: str, day: str) -> bool:
-    """Does the day carry a run record (first run and any later ones)?"""
-    return os.path.exists(os.path.join(shadow_dir(root, day), LATER_RUNS))
+    """Was the day's record opened by its first run, so every later run is in
+    it? A later run on a day first run before records were kept writes a
+    record without that mark: the day stays unrecorded, since a run before
+    it may be missing."""
+    rec = _read_record(os.path.join(shadow_dir(root, day), LATER_RUNS))
+    return bool(rec) and rec.get("opened_by") == "first"
+
+
+def _read_record(path: str) -> dict | None:
+    """The day's run record, None when there is none. A record that cannot be
+    read raises: the receipt is not built on a guess."""
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
 
 
 def _read_later_runs(path: str) -> list:
-    """The later runs in a record; [] when there is none. A record that
-    cannot be read raises: the receipt is not built on a guess."""
-    try:
-        with open(path) as f:
-            return list(json.load(f)["runs"])
-    except FileNotFoundError:
-        return []
+    """The later runs in a record; [] when there is none."""
+    return list((_read_record(path) or {}).get("runs") or [])
 
 
 def later_run_hotkeys(root: str, day: str) -> dict:

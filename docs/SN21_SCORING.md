@@ -461,8 +461,8 @@ An entry whose prediction was made by a later run of its basket day carries
   limit) with no predictions, and was run again.
 
 Each receipt lists in `runs_recorded_for` the basket days of its entries whose
-runs are recorded. On those days an entry without `run` came from the day's
-first run. An entry predicted on any other basket day (one run before run
+runs are recorded from the day's first run on. On those days an entry without
+`run` came from the day's first run. An entry predicted on any other basket day (one run before run
 records were kept, December 2026) can't say which run made it.
 
 Effective date: **the daily run of 2026-09-17** and every run after it.
