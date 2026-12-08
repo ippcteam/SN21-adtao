@@ -92,6 +92,7 @@ def build_receipt_metrics(
     predicted_on_map: dict | None = None,
     model_map: dict | None = None,
     run_map: dict | None = None,
+    runs_recorded: list | None = None,
 ) -> dict:
     """The receipt payload. Deterministic: every list sorted on a total key,
     every float already rounded upstream — two validators building from the
@@ -164,8 +165,9 @@ def build_receipt_metrics(
                if transition_map is not None else {}),
             # A prediction made by a later run of its basket day: "resumed"
             # (the first run was cut off before this model) or "retry" (it
-            # failed on our side and was run again). Absent: the day's first
-            # run, from the receipt of 2026-12-09; older receipts can't say.
+            # failed on our side and was run again). Absent on a basket day
+            # listed in runs_recorded_for: the day's first run. Absent on any
+            # other basket day: not known (run before records were kept).
             **({"run": run} if (run := _later_run(run_map, predicted_on_map, eid, miner)) else {}),
         })
 
@@ -201,6 +203,10 @@ def build_receipt_metrics(
         # {} = nothing censored; None = this validator could not read the
         # censor state, which is a different statement and says so.
         "censored": (censored if censored is not None else {}),
+        # The basket days of these entries whose runs are recorded, so an
+        # entry's missing `run` reads as "first run" only on those days. Left
+        # out when there are none, so such a receipt is unchanged.
+        **({"runs_recorded_for": sorted(runs_recorded)} if runs_recorded else {}),
         # Optional operator disclosure carried INTO the signed receipt when set,
         # so any note travels inside the signed document rather than as a
         # side-channel claim. Only present when SN21_RECEIPT_DISCLOSURE is set,
@@ -251,6 +257,7 @@ def run_daily_receipt(
     predicted_on_map: dict | None = None,
     model_map: dict | None = None,
     run_map: dict | None = None,
+    runs_recorded: list | None = None,
 ) -> ReceiptPublish:
     """Publish the day's receipt. Append-only; a republished day raises.
 
@@ -277,7 +284,8 @@ def run_daily_receipt(
                                     censored=censored,
                                     transition_map=transition_map,
                                     predicted_on_map=predicted_on_map,
-                                    model_map=model_map, run_map=run_map)
+                                    model_map=model_map, run_map=run_map,
+                                    runs_recorded=runs_recorded)
     doc = build_document(RECEIPT_FEED_NAME, day_s, metrics, generated_at,
                          prev_sha256=(head or {}).get("sha256"))
     att = attest(doc, signing_key)

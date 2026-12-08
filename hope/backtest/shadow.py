@@ -222,7 +222,30 @@ def record_later_run(root: str, day: str, kind: str, hotkeys) -> str:
     return path
 
 
+def open_run_record(root: str, day: str) -> str:
+    """Start the day's run record as the first run begins (no later runs
+    yet). A day with a record can say which run made each prediction: one
+    without a later run named its hotkey came from the first run. Days run
+    before records were kept have none, and say nothing. Never resets a
+    record a later run already wrote."""
+    d = shadow_dir(root, day)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, LATER_RUNS)
+    if not os.path.exists(path):
+        with open(path + ".tmp", "w") as f:
+            json.dump({"day": day, "runs": []}, f)
+        os.replace(path + ".tmp", path)
+    return path
+
+
+def runs_recorded(root: str, day: str) -> bool:
+    """Does the day carry a run record (first run and any later ones)?"""
+    return os.path.exists(os.path.join(shadow_dir(root, day), LATER_RUNS))
+
+
 def _read_later_runs(path: str) -> list:
+    """The later runs in a record; [] when there is none. A record that
+    cannot be read raises: the receipt is not built on a guess."""
     try:
         with open(path) as f:
             return list(json.load(f)["runs"])
@@ -233,7 +256,7 @@ def _read_later_runs(path: str) -> list:
 def later_run_hotkeys(root: str, day: str) -> dict:
     """{hotkey: "resumed" | "retry"} for the models a later run of the day ran;
     the last run that named a hotkey wins, as its last ledger line does. Empty
-    when the day ran once (or before later runs were recorded, 8 Dec 2026)."""
+    when the day ran once, or has no run record (runs_recorded says which)."""
     out = {}
     for run in _read_later_runs(os.path.join(shadow_dir(root, day), LATER_RUNS)):
         for hk in run["hotkeys"]:

@@ -600,11 +600,13 @@ def run_daily_loop(
 
             # Which entries' predictions came from a later run of their basket
             # day (resumed after a cut, or a retry of a failure on our side).
-            _run_map = None
+            # Only basket days with a run record can say it (runs_recorded).
+            _run_map = _runs_recorded = None
             if _predicted_on_map:
                 from hope.backtest import shadow as _shadow_store
-                _run_map = {(d, hk): kind
-                            for d in sorted({str(v) for v in _predicted_on_map.values()})
+                _runs_recorded = [d for d in sorted({str(v) for v in _predicted_on_map.values()})
+                                  if _shadow_store.runs_recorded(shadow_root, d)]
+                _run_map = {(d, hk): kind for d in _runs_recorded
                             for hk, kind in _shadow_store.later_run_hotkeys(shadow_root, d).items()}
 
             # RECEIPT FIRST, deliberately: the accuracy document embeds the
@@ -627,6 +629,7 @@ def run_daily_loop(
                 predicted_on_map=_predicted_on_map,
                 model_map=prediction_models,
                 run_map=_run_map,
+                runs_recorded=_runs_recorded,
             )
             summary["receipt"] = {"published": receipt.published,
                                   "sha256": receipt.sha256,

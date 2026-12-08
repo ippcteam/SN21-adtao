@@ -529,6 +529,8 @@ def stage_shadow(ledger_root, basket_key, episodes, include_reference):
         log(f"[shadow] resuming {day}: {len(done)} model(s) already ran, "
             f"{len(models)} to run")
         _shadow_store.record_later_run(ledger_root, day, "resumed", [m.hotkey for m in models])
+    else:
+        _shadow_store.open_run_record(ledger_root, day)
     run_basket = basket_runner()
 
     def runner(m, eps):
