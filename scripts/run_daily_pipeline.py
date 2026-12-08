@@ -596,11 +596,32 @@ def shadow_run_health(results: dict, disk: dict | None = None, day: str | None =
         problems.append(f"{len(ours)} model(s) failed on our side ({', '.join(f'{k} {v}' for k, v in sorted(by_error.items()))})")
     if low:
         problems.append("low disk: " + ", ".join(f"{p} {mb} MB free" for p, mb in low.items()))
+    from hope.scoring.executor_error_watch import executor_errors
     return {"ok": ok, "failed": sum(by_error.values()), "failed_by_error": by_error,
             "operator_faults": len(ours), "operator_fault_hotkeys": sorted(ours)[:20],
+            # Every hotkey whose run raised inside our runner, with the exception
+            # type: what executor_error_watch counts across days.
+            "executor_errors": executor_errors(results),
             "disk_free_mb": disk or {}, "problems": problems,
             "model_time_s": model_time_summary(results, PUBLISHED_RUN_BUDGET_S),
             "model_peak_rss_mb": _spread([r.get("peak_rss_mb") for r in (results or {}).values()])}
+
+
+def note_executor_error_watch(ledger_root, day: str, health: dict, shadow_stage: dict) -> dict:
+    """The 14-day count of repeat executor errors (hope.scoring.executor_error_watch), today's
+    health included before its run record is written. Logged, kept on the shadow stage and
+    added to the health problems (so the heartbeat carries it). Report only: no charge changes."""
+    from hope.scoring import executor_error_watch as w
+    days = w.recorded_days(ledger_root, day)
+    days[day] = dict(health.get("executor_errors") or {})
+    report = w.watch(days)
+    shadow_stage["executor_error_watch"] = report
+    health.setdefault("problems", []).extend(w.problems(report, day))
+    log(f"[executor-error-watch] days_recorded={report['days_recorded']}/{report['window_days']} "
+        f"any={report['hotkeys_with_any']} "
+        f"repeat={[(r['hotkey'][:8], len(r['days']), r['types']) for r in report['repeat']]} "
+        f"spike_days={report['spike_days']}")
+    return report
 
 
 def _spread(values) -> dict | None:
@@ -1608,6 +1629,11 @@ def main():
                 f"by_error={h.get('failed_by_error')} ours={h.get('operator_faults')} "
                 f"disk_free_mb={h.get('disk_free_mb')}"
                 + (f" PROBLEMS: {'; '.join(h['problems'])}" if h.get("problems") else ""))
+            if "health" in s:
+                try:   # a report: it never fails the shadow stage
+                    note_executor_error_watch(args.ledger_root, str(day), h, record["stages"]["shadow"])
+                except Exception as e:  # noqa: BLE001
+                    log(f"[executor-error-watch] not computed ({type(e).__name__}: {e})")
     except Exception as e:
         record["stages"]["shadow"] = {"error": str(e)}
         log(f"[shadow] ERROR {e}")
