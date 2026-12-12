@@ -125,11 +125,14 @@ def add_unchanged_days(statuses: list[dict], record: dict, as_of: str,
 
 
 def add_stops(statuses: list[dict], record: dict, commitments: dict,
-              uid_by_hotkey: dict, as_of: str) -> list[dict]:
+              uid_by_hotkey: dict, as_of: str, environ=os.environ) -> list[dict]:
     """Mark every hotkey its owner stopped, and list one that has no model
     record (a stop commitment is not a model commitment, so the registry has
-    none). commitments: hotkey -> (block, raw) as read from chain."""
+    none). commitments: hotkey -> (block, raw) as read from chain. Before the
+    rule is in force a stop is not honoured, so nobody is shown as stopped."""
     from hope.backtest import miner_stops as S
+    if not S.enabled(as_of, environ):
+        return statuses
     by_hotkey = {rec["hotkey"]: rec for rec in statuses}
     hotkeys = set(commitments or {}) | set((record or {}).get("periods") or {})
     for hk in sorted(hotkeys):
@@ -288,10 +291,9 @@ def build_registration_status_document(ledger_root: str,
     start = unchanged_models.switch_date()
     if start:
         add_unchanged_days(statuses, unchanged_models.load(ledger_root) or {}, as_of, start)
-    # Miners' own stops, once the rule has its date (MINER_MODEL_SPEC §1).
+    # Miners' own stops, once the rule is in force (MINER_MODEL_SPEC §1).
     from hope.backtest import miner_stops
-    if miner_stops.switch_date():
-        add_stops(statuses, miner_stops.load(ledger_root), commitments, uid_by_hotkey, as_of)
+    add_stops(statuses, miner_stops.load(ledger_root), commitments, uid_by_hotkey, as_of)
     # Strikes and evictions, once the eviction rule has its date (MINER_MODEL_SPEC §5).
     from hope.scoring import chronic_failure as cf
     from hope.scoring import standing_ledger

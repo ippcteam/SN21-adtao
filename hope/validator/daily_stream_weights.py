@@ -1029,7 +1029,7 @@ def allocation_from_ledger(
     # A hotkey its owner stopped (sn21-model:v1:stop) earns nothing and holds
     # no seat while stopped, the same way; its standings are untouched.
     from hope.backtest.miner_stops import stopped_hotkeys
-    stopped = stopped_hotkeys(root, day)
+    stopped = stopped_hotkeys(root, day, environ)
     if stopped:
         evicted = evicted | stopped
         if state.champion is not None and state.champion in stopped:

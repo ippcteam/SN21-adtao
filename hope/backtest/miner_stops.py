@@ -6,10 +6,13 @@ Its past scores are kept and age as they do for any model. It stays stopped
 for at least MIN_DAYS run days; from then on, the first run that sees a model
 commitment from it (made after the stop) runs that model, if it is admitted,
 as on any day. A stop committed again while stopped changes nothing.
+The chain keeps only each hotkey's latest commitment, so a model commitment
+seen while a stop is open was made after it.
 
 Only the hotkey's owner can write its commitment, so the chain is the proof
 of who asked; no other request is needed. Off until the notice sets the date
-(SN21_MINER_STOP_FROM, YYYY-MM-DD).
+(SN21_MINER_STOP_FROM, YYYY-MM-DD). With the switch unset, or before its
+date, nobody is stopped on any day: unsetting it ends every stop at once.
 
 The record lives in the ledger (registry/_miner_stops.json):
   through  the last run day decided
@@ -102,8 +105,7 @@ def decide(record: dict, commitments: dict, run_day: str) -> dict:
             if current is None:
                 mine.append({"from": d, "block": block, "to": None})
                 periods[hk] = mine
-        elif current is not None and block > int(current.get("block") or 0) \
-                and d >= restart_from(current):
+        elif current is not None and d >= restart_from(current):
             current["to"] = d
     return {**record, "periods": periods, "through": d}
 
@@ -119,26 +121,29 @@ def apply(root: str, commitments: dict, run_day: str, environ=os.environ,
           save_it: bool = True) -> frozenset:
     """The run's step: decide the run day if it is the first run of a new day
     (and the switch is on), then return the hotkeys stopped on it."""
-    record = load(root)
     d = str(run_day)[:10]
+    if not enabled(d, environ):
+        return frozenset()
+    record = load(root)
     through = record.get("through")
-    if enabled(d, environ) and (through is None or d > through):
+    if through is None or d > through:
         record = decide(record, commitments, d)
         if save_it:
             save(root, record)
     return stopped_on(record, d)
 
 
-def stopped_hotkeys(root: str, run_day) -> frozenset:
+def stopped_hotkeys(root: str, run_day, environ=os.environ) -> frozenset:
     """Hotkeys not run on run day `run_day` because they stopped: neither
-    charged for absence nor paid nor seated."""
-    return stopped_on(load(root), str(run_day)[:10])
+    charged for absence nor paid nor seated. None while the switch is off."""
+    d = str(run_day)[:10]
+    return stopped_on(load(root), d) if enabled(d, environ) else frozenset()
 
 
 def status(record: dict, hotkey: str, raw, run_day: str) -> dict | None:
-    """What the status feed shows for one hotkey: stopped (with its first day
-    and the first day it can run again), a stop committed that the next run
-    will honour, or None."""
+    """What the status feed shows for one hotkey while the rule is in force:
+    stopped (with its first day and the first day it can run again), a stop
+    committed that the next run will honour, or None."""
     current = _open((record.get("periods") or {}).get(hotkey) or [])
     if current is not None:
         return {"status": "stopped", "stopped_from": current["from"],

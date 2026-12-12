@@ -60,8 +60,8 @@ def test_a_stop_holds_seven_run_days_and_a_later_model_ends_it(tmp_path):
     assert S.apply(root, {"hk": (20, MODEL)}, _day(7), environ=ON) == frozenset()
     assert S.load(root)["periods"]["hk"] == [{"from": _day(0), "block": 10, "to": _day(7)}]
     # The days it was stopped stay stopped for the charge and pay checks.
-    assert S.stopped_hotkeys(root, _day(6)) == {"hk"}
-    assert S.stopped_hotkeys(root, _day(7)) == frozenset()
+    assert S.stopped_hotkeys(root, _day(6), environ=ON) == {"hk"}
+    assert S.stopped_hotkeys(root, _day(7), environ=ON) == frozenset()
 
 
 def test_a_stop_with_no_model_after_it_stays_stopped(tmp_path):
@@ -77,6 +77,22 @@ def test_committing_the_stop_again_does_not_extend_it(tmp_path):
     assert S.apply(root, {"hk": (20, MODEL)}, _day(7), environ=ON) == frozenset()
 
 
+def test_a_model_commitment_with_no_block_still_ends_a_stop(tmp_path):
+    """The chain reader records block 0 when a record carries none; the chain
+    keeps only the latest commitment, so the model was committed after the stop."""
+    root = str(tmp_path)
+    S.apply(root, {"hk": (10, STOP)}, _day(0), environ=ON)
+    assert S.apply(root, {"hk": (0, MODEL)}, _day(7), environ=ON) == frozenset()
+
+
+def test_unsetting_the_switch_ends_every_stop(tmp_path):
+    root = str(tmp_path)
+    S.apply(root, {"hk": (10, STOP)}, _day(0), environ=ON)
+    assert S.stopped_hotkeys(root, _day(1), environ=ON) == {"hk"}
+    assert S.stopped_hotkeys(root, _day(1), environ={}) == frozenset()
+    assert S.apply(root, {"hk": (10, STOP)}, _day(1), environ={}) == frozenset()
+
+
 def test_a_chain_read_that_returns_nothing_ends_no_stop(tmp_path):
     root = str(tmp_path)
     S.apply(root, {"hk": (10, STOP)}, _day(0), environ=ON)
@@ -88,7 +104,7 @@ def test_a_miner_can_stop_again_after_a_restart(tmp_path):
     S.apply(root, {"hk": (10, STOP)}, _day(0), environ=ON)
     S.apply(root, {"hk": (20, MODEL)}, _day(7), environ=ON)
     assert S.apply(root, {"hk": (30, STOP)}, _day(9), environ=ON) == {"hk"}
-    assert S.stopped_hotkeys(root, _day(8)) == frozenset()
+    assert S.stopped_hotkeys(root, _day(8), environ=ON) == frozenset()
 
 
 def test_only_the_first_run_of_a_day_decides_it(tmp_path):
@@ -150,8 +166,11 @@ def test_a_stopped_miner_is_not_charged_for_the_basket_its_stop_run_served(tmp_p
     _shadow_day(root, "2026-08-25", {"alice": (100, 100)})
     S.save(root, {"through": "2026-08-25",
                   "periods": {"bob": [{"from": "2026-08-25", "block": 1, "to": None}]}})
-    assert compute_penalties(root, date(2026, 8, 24)) == []
-    assert compute_penalties(root, date(2026, 8, 25)) == []
+    on = {S.SWITCH_ENV: "2026-08-01"}
+    assert compute_penalties(root, date(2026, 8, 24), environ=on) == []
+    assert compute_penalties(root, date(2026, 8, 25), environ=on) == []
+    # With the switch unset the stop is not honoured: the basket is charged.
+    assert [p["hotkey"] for p in compute_penalties(root, date(2026, 8, 24), environ={})] == ["bob"]
 
 
 def test_a_miner_stopped_from_the_next_run_is_charged_for_a_basket_it_skipped(tmp_path):
@@ -163,7 +182,8 @@ def test_a_miner_stopped_from_the_next_run_is_charged_for_a_basket_it_skipped(tm
     _shadow_day(root, "2026-08-24", {"alice": (100, 100)})
     S.save(root, {"through": "2026-08-26",
                   "periods": {"bob": [{"from": "2026-08-26", "block": 1, "to": None}]}})
-    assert [p["hotkey"] for p in compute_penalties(root, date(2026, 8, 24))] == ["bob"]
+    on = {S.SWITCH_ENV: "2026-08-01"}
+    assert [p["hotkey"] for p in compute_penalties(root, date(2026, 8, 24), environ=on)] == ["bob"]
 
 
 # ---- no pay, no seat ----------------------------------------------------------------------
@@ -181,7 +201,10 @@ def test_a_stopped_champion_loses_the_seat_and_its_pay_and_keeps_its_standings(t
     nxt = DAY + timedelta(days=1)
     S.save(root, {"through": str(nxt),
                   "periods": {"alpha": [{"from": str(nxt), "block": 1, "to": None}]}})
-    after = allocation_from_ledger(root, nxt, 300, min_daily_episodes=0, environ={})
+    off = allocation_from_ledger(root, nxt, 300, min_daily_episodes=0, environ={}, persist=False)
+    assert set(off.weights) == {"alpha", "beta"}            # switch unset: not honoured
+    after = allocation_from_ledger(root, nxt, 300, min_daily_episodes=0,
+                                   environ={S.SWITCH_ENV: "2026-01-01"})
     assert set(after.weights) == {"beta"}
     assert after.promotion.state.champion == "beta"
     assert after.promotion.event["reason"] == "stopped_by_miner"
@@ -199,7 +222,7 @@ def test_the_status_feed_shows_a_stop_and_when_the_miner_can_restart():
                 {"hotkey": "old", "uid": 2, "current_digest": "bbbb", "status": "pending",
                  "scored": True, "first_settle_date": None, "running_digest": "cccc"}]
     commits = {"old": (20, MODEL), "new": (30, STOP), "back": (5, MODEL)}
-    out = add_stops(statuses, record, commits, {"old": 2, "new": 1, "back": 3}, _day(1))
+    out = add_stops(statuses, record, commits, {"old": 2, "new": 1, "back": 3}, _day(1), environ=ON)
     by = {r["hotkey"]: r for r in out}
     assert [r["hotkey"] for r in out] == ["new", "old", "back"]
     assert by["new"]["status"] == "stopped" and by["new"]["stopped_from"] is None   # the next run
@@ -211,8 +234,18 @@ def test_the_status_feed_shows_a_stop_and_when_the_miner_can_restart():
 
 def test_a_deregistered_hotkey_is_not_listed():
     out = add_stops([], {"periods": {"gone": [{"from": _day(0), "block": 1, "to": None}]}},
-                    {}, {}, _day(1))
+                    {}, {}, _day(1), environ=ON)
     assert out == []
+
+
+def test_before_the_rule_is_in_force_nobody_is_shown_as_stopped():
+    """In the notice week a stop commitment is not honoured (the miner is
+    charged), so the feed must not say stopped."""
+    rec = {"hotkey": "hk", "uid": 1, "current_digest": None, "status": "pending",
+           "scored": False, "first_settle_date": None}
+    out = add_stops([dict(rec)], S.empty(), {"hk": (10, STOP)}, {"hk": 1}, _day(-1), environ=ON)
+    assert out == [rec]
+    assert add_stops([], S.empty(), {"hk": (10, STOP)}, {"hk": 1}, _day(1), environ={}) == []
 
 
 def test_the_runner_unchanged_list_does_not_see_a_stopped_miner(tmp_path, monkeypatch):
