@@ -44,15 +44,16 @@ hotkey can write its commitment, so nothing else is needed.
    model is not run, you are not charged for absence, you earn nothing and you
    hold no seat. Your past scores are kept and age as any model's do. A stop
    that lands after a run has started takes effect from the next run.
-2. **A stop lasts at least 7 run days.** A model you commit within them is not
-   run before the 7th day. Committing the stop again changes nothing.
+2. **A stop lasts at least 7 run days.** Counting the first day you were not
+   run as day 1, nothing runs for your hotkey on days 1 to 7, even a model you
+   commit within them. Committing the stop again changes nothing.
 3. **To start again, commit a model** (`sn21-model:v1:<repo>@sha256:<digest>`).
-   From the 7th day on, the first run that sees it runs it: a digest already
+   From day 8 on, the first run that sees it runs it: a digest already
    admitted runs that day, a new one once it is admitted. Your last admitted
    model does not run in its place while you are stopped.
 4. **What the status feed shows.** Your record reads `status: stopped`, with
    `stopped_from` (the first run day you were not run; empty until the next
-   run) and `can_restart_from` (the first run day a model you commit runs).
+   run) and `can_restart_from` (day 8, the first run day a model you commit can run).
 
 Until the notice date, a stop commitment is read like any commitment that is
 not a model: nothing runs for your hotkey, and the absence rule applies.
