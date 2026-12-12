@@ -300,6 +300,11 @@ Rules (enforced by `hope/backtest/model_registry.py`):
 
 Updating your model = **new digest** = re-enters the backtest gate.
 
+Stopping your model = commit `sn21-model:v1:stop` with the same call. From the
+first run that reads it you are not run, charged or paid, for at least 7 run
+days; commit a model to start again. Full rule:
+[MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md), "Stopping your model".
+
 > **Intake / gate.** The subnet pulls by digest, verifies `RepoDigests`, and
 > runs the admission gate (beat naive baseline on the held-out corpus).
 > The published verdict carries the gate's pooled scores and the same
@@ -353,7 +358,9 @@ the same host as the receipts) has one record per hotkey: `current_digest`
 (`active` = admitted and run, `pending` = committed and awaiting a verdict,
 `rejected` = judged and not passed), `scored`, and, for an admitted model not
 yet scored, `first_settle_date`. `active` with a future `first_settle_date` is
-normal settlement lag, not a fault.
+normal settlement lag, not a fault. A hotkey whose owner stopped it
+(`sn21-model:v1:stop`) reads `status: stopped`, with `stopped_from` and
+`can_restart_from` (MINER_MODEL_SPEC.md, "Stopping your model").
 
 From the run of **2026-10-30** (rule amendment, published 2026-10-23), a
 `pending` or `rejected` record can also carry `running_digest`: your last

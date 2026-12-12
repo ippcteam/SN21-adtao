@@ -29,6 +29,34 @@ The digest pins the exact bits the subnet will run. Updating your model means
 pushing a new image, committing the new digest, and re-entering the admission
 gate.
 
+### Stopping your model (rule amendment; in force from the date in its notice)
+
+To stop your model without deregistering, commit exactly:
+
+```
+sn21-model:v1:stop
+```
+
+with the same hotkey and the same call you commit a model with. Only your
+hotkey can write its commitment, so nothing else is needed.
+
+1. **From the first daily run that reads it, your hotkey is stopped:** your
+   model is not run, you are not charged for absence, you earn nothing and you
+   hold no seat. Your past scores are kept and age as any model's do. A stop
+   that lands after a run has started takes effect from the next run.
+2. **A stop lasts at least 7 run days.** A model you commit within them is not
+   run before the 7th day. Committing the stop again changes nothing.
+3. **To start again, commit a model** (`sn21-model:v1:<repo>@sha256:<digest>`).
+   From the 7th day on, the first run that sees it runs it: a digest already
+   admitted runs that day, a new one once it is admitted. Your last admitted
+   model does not run in its place while you are stopped.
+4. **What the status feed shows.** Your record reads `status: stopped`, with
+   `stopped_from` (the first run day you were not run; empty until the next
+   run) and `can_restart_from` (the first run day a model you commit runs).
+
+Until the notice date, a stop commitment is read like any commitment that is
+not a model: nothing runs for your hotkey, and the absence rule applies.
+
 ## 2. Execution contract
 
 Your entrypoint reads **one episode payload per line on stdin** and writes
