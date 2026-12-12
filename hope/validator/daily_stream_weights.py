@@ -1026,6 +1026,17 @@ def allocation_from_ledger(
             state = vac.state
             if vac.event and persist:
                 standing_ledger.append_promotion_event(root, vac.event)
+    # A hotkey its owner stopped (sn21-model:v1:stop) earns nothing and holds
+    # no seat while stopped, the same way; its standings are untouched.
+    from hope.backtest.miner_stops import stopped_hotkeys
+    stopped = stopped_hotkeys(root, day)
+    if stopped:
+        evicted = evicted | stopped
+        if state.champion is not None and state.champion in stopped:
+            vac = vacate_seat(state, day, "stopped_by_miner")
+            state = vac.state
+            if vac.event and persist:
+                standing_ledger.append_promotion_event(root, vac.event)
 
     tenure_min = tenure_min_days(environ) if tenure_gate_enabled(environ) else 0
     _house = chronic_failure.house_hotkey_from(environ)

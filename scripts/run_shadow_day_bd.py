@@ -137,6 +137,20 @@ def admitted_models(root: str, network: str, netuid: int,
         stats["last_admitted_error"] = str(exc)[:200]
     stats["kept_last_admitted"] = len(kept)
     models = {**registry["active"], **kept}
+    # A hotkey whose owner committed the stop commitment is not run, nor is the
+    # model it commits again within its first MIN_DAYS (miner_stops.py). A
+    # problem with it never stops the run; then nobody is stopped.
+    from hope.backtest import miner_stops
+    try:
+        stopped = miner_stops.apply(root, commitments, run_day or as_of, save_it=not dry_run)
+    except Exception as exc:
+        stopped = frozenset()
+        stats["miner_stop_error"] = str(exc)[:200]
+    stats["stopped_by_miner"] = len(stopped)
+    if stopped:
+        print("[miner-stop] not run today: " + ", ".join(
+            hk[:12] for hk in sorted(stopped)), flush=True)
+    models = {hk: m for hk, m in models.items() if hk not in stopped}
     # A model that has run unchanged for 40 days, or a digest removed before,
     # is not run from the switch date (Sir Rob, KzoNlmEF, 2 Nov 2026). The
     # record is kept every day so the counts are right when the switch turns

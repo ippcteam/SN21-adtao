@@ -17,6 +17,10 @@ Statuses:
   rejected — current on-chain digest was judged and did not pass the baseline
              (running_digest as for pending)
   none     — no model commitment on chain for this hotkey
+  stopped  — the hotkey's owner committed `sn21-model:v1:stop` (miner_stops.py):
+             not run, charged or paid. stopped_from is the first run day it
+             was not run (null until the next run honours it) and
+             can_restart_from the first run day a model committed again runs.
 
 `build_registration_status_document` opens a subtensor and reads the ledger; the
 pure `assemble` does the join and is what the tests pin. Any chain/ledger error
@@ -117,6 +121,32 @@ def add_unchanged_days(statuses: list[dict], record: dict, as_of: str,
         rec["not_run_from"] = max(st["removal_on"], start) if start else st["removal_on"]
         if entry.get("digest") in removed:
             rec["removed_on"] = removed[entry["digest"]]["removed_on"]
+    return statuses
+
+
+def add_stops(statuses: list[dict], record: dict, commitments: dict,
+              uid_by_hotkey: dict, as_of: str) -> list[dict]:
+    """Mark every hotkey its owner stopped, and list one that has no model
+    record (a stop commitment is not a model commitment, so the registry has
+    none). commitments: hotkey -> (block, raw) as read from chain."""
+    from hope.backtest import miner_stops as S
+    by_hotkey = {rec["hotkey"]: rec for rec in statuses}
+    hotkeys = set(commitments or {}) | set((record or {}).get("periods") or {})
+    for hk in sorted(hotkeys):
+        if hk not in uid_by_hotkey:
+            continue
+        raw = ((commitments or {}).get(hk) or (None, None))[1]
+        st = S.status(record or {}, hk, raw, as_of)
+        if st is None:
+            continue
+        rec = by_hotkey.get(hk)
+        if rec is None:
+            rec = {"hotkey": hk, "uid": uid_by_hotkey.get(hk), "current_digest": None,
+                   "scored": False, "first_settle_date": None}
+            statuses.append(rec)
+        rec.update(st)
+        rec.pop("running_digest", None)
+    statuses.sort(key=lambda r: (r["uid"] if r["uid"] is not None else 1 << 30, r["hotkey"]))
     return statuses
 
 
@@ -258,6 +288,10 @@ def build_registration_status_document(ledger_root: str,
     start = unchanged_models.switch_date()
     if start:
         add_unchanged_days(statuses, unchanged_models.load(ledger_root) or {}, as_of, start)
+    # Miners' own stops, once the rule has its date (MINER_MODEL_SPEC §1).
+    from hope.backtest import miner_stops
+    if miner_stops.switch_date():
+        add_stops(statuses, miner_stops.load(ledger_root), commitments, uid_by_hotkey, as_of)
     # Strikes and evictions, once the eviction rule has its date (MINER_MODEL_SPEC §5).
     from hope.scoring import chronic_failure as cf
     from hope.scoring import standing_ledger
@@ -276,7 +310,7 @@ def build_registration_status_document(ledger_root: str,
         "feed": "sn21-registration-status",
         "note": ("per hotkey: the model digest currently committed on chain, "
                  "whether it is admitted (active), awaiting a verdict (pending) "
-                 "or rejected, and — for an admitted digest not yet scored — the "
+                 "or rejected, or stopped by its owner, and — for an admitted digest not yet scored — the "
                  "date its first predictions settle. 'active' with a future "
                  "first_settle_date is normal settlement lag, not a fault."),
         "generated_at": datetime.now(timezone.utc).isoformat(),

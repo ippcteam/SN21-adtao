@@ -306,7 +306,10 @@ def compute_penalties(root: str, day: date,
     # in and charged the whole basket it was never run on (12 Nov 2026, before
     # the first removals on 16 Nov). The seat check asks with the run day too.
     from hope.backtest.unchanged_models import removed_hotkeys
-    removed = removed_hotkeys(root, (day + timedelta(days=1)).isoformat())
+    # A hotkey its owner stopped (sn21-model:v1:stop) is not charged either.
+    from hope.backtest.miner_stops import stopped_hotkeys
+    run_day = (day + timedelta(days=1)).isoformat()
+    removed = removed_hotkeys(root, run_day) | stopped_hotkeys(root, run_day)
     out: list[dict] = []
     for hk in sorted(chargeable_hotkeys(root, day, environ=environ)):
         if (d, hk) in done or hk in removed:
