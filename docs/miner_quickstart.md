@@ -300,8 +300,8 @@ Rules (enforced by `hope/backtest/model_registry.py`):
 
 Updating your model = **new digest** = re-enters the backtest gate.
 
-Stopping your model = commit `sn21-model:v1:stop` with the same call. From the
-first run that reads it you are not run, charged or paid, for at least 7 run
+Stopping your model (from the run of 2026-12-20) = commit `sn21-model:v1:stop`
+with the same call. From the first run that reads it you are not run, charged or paid, for at least 7 run
 days; commit a model to start again. Full rule:
 [MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md), "Stopping your model".
 

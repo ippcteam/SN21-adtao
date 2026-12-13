@@ -29,7 +29,7 @@ The digest pins the exact bits the subnet will run. Updating your model means
 pushing a new image, committing the new digest, and re-entering the admission
 gate.
 
-### Stopping your model (rule amendment; in force from the date in its notice)
+### Stopping your model (rule amendment, published 2026-12-13, effective 2026-12-20)
 
 To stop your model without deregistering, commit exactly:
 
@@ -55,8 +55,10 @@ hotkey can write its commitment, so nothing else is needed.
    `stopped_from` (the first run day you were not run; empty until the next
    run) and `can_restart_from` (day 8, the first run day a model you commit can run).
 
-Until the notice date, a stop commitment is read like any commitment that is
-not a model: nothing runs for your hotkey, and the absence rule applies.
+**In force from the run of 2026-12-20.** Before that run, a stop commitment is
+read like any commitment that is not a model: nothing runs for your hotkey, and
+the absence rule applies. A stop committed before 2026-12-20 is honoured from
+that run.
 
 ## 2. Execution contract
 

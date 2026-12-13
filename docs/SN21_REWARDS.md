@@ -225,6 +225,25 @@ admission can take more than a day.
 
 Results already scored and charges already applied do not change.
 
+## Stopping your model (rule amendment, published 2026-12-13, effective 2026-12-20)
+
+From the run of **2026-12-20**, a miner can stop its own model by committing
+`sn21-model:v1:stop` from its hotkey (MINER_MODEL_SPEC.md, "Stopping your
+model"). From the first run that reads it, and for at least 7 run days:
+
+1. **The hotkey is not run**, nor its last admitted model.
+2. **No absence charge** for the baskets of those runs. A basket missed
+   before the stop is charged as before.
+3. **No pay and no seat.** A stopped champion's seat is vacated. Past scores
+   are kept and age as any model's do.
+4. **The 40-day count does not pause.** It runs every calendar day, so a
+   digest that reaches day 41 while stopped is not run again when the stop
+   ends.
+
+The registration status feed and the miner status page show `stopped`, with
+`stopped_from` and `can_restart_from`. Before 2026-12-20 a stop commitment is
+read like any commitment that is not a model, and the absence rule applies.
+
 ## Shared negative keyword list changes (rule amendment, published 2026-10-23, effective 2026-10-30)
 
 From the run of **2026-10-30**, keywords added to or removed from a shared negative
