@@ -48,6 +48,17 @@ def test_with_the_switch_unset_nothing_is_stopped_or_written(tmp_path):
     assert S.apply(root, {"hk": (10, STOP)}, _day(-1), environ=ON) == frozenset()   # before the date
 
 
+def test_a_stop_committed_in_the_notice_week_is_honoured_from_the_first_run_in_force(tmp_path):
+    root = str(tmp_path)
+    for n in (-7, -3, -1):                      # the stop is on chain before the rule's date
+        assert S.apply(root, {"hk": (10, STOP)}, _day(n), environ=ON) == frozenset()
+        assert S.stopped_hotkeys(root, _day(n), environ=ON) == frozenset()
+    assert S.apply(root, {"hk": (10, STOP)}, _day(0), environ=ON) == {"hk"}
+    assert S.load(root)["periods"]["hk"] == [{"from": _day(0), "block": 10, "to": None}]
+    st = S.status(S.load(root), "hk", STOP, _day(0))
+    assert st == {"status": "stopped", "stopped_from": _day(0), "can_restart_from": _day(7)}
+
+
 # ---- stopping and restarting -------------------------------------------------------------
 
 def test_a_stop_holds_seven_run_days_and_a_later_model_ends_it(tmp_path):
