@@ -103,6 +103,12 @@ def _api_post(path: str, body: dict):
         return json.loads(resp.read().decode())
 
 
+# The exit code of a run that found the day's basket not ready yet (19 Dec 2026). The executor's daemon looks
+# again every minute on this code, instead of counting it as a failed run and backing off (5, 10, 20, then 30
+# minutes): from 5 to 18 Dec the backoff alone added 6-15 minutes after the basket had landed.
+EXIT_BASKET_NOT_READY = 75
+
+
 class BasketNotReady(RuntimeError):
     """The day's own basket is not in the operator listing yet. TRANSIENT by
     definition — the upstream build may simply be late — so the caller must
@@ -1560,7 +1566,7 @@ def main():
         # late basket lands instead of burning on a stale one.
         log(f"[resolve] BASKET NOT READY — {e}")
         log("===PIPELINE-END=== (will retry next tick)")
-        return 1
+        return EXIT_BASKET_NOT_READY
     except Exception as e:
         # Also no run record. Nothing has been executed or written yet, so
         # retrying next tick costs one listing call and one package fetch

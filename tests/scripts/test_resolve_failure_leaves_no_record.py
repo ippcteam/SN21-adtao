@@ -45,7 +45,8 @@ def _run_main(monkeypatch, tmp_path, failure):
 ])
 def test_no_run_record_after_a_failed_resolve(monkeypatch, tmp_path, failure):
     rc, ledger = _run_main(monkeypatch, tmp_path, failure)
-    assert rc == 1
+    # a basket not ready yet has its own code, so the daemon looks again in a minute (19 Dec 2026)
+    assert rc == (rdp.EXIT_BASKET_NOT_READY if isinstance(failure, rdp.BasketNotReady) else 1)
     assert not os.path.exists(os.path.join(ledger, "pipeline_runs", f"{DAY}.json")), (
         "a run record after a failed resolve marks the day done with nothing "
         "published and stops the daemon from retrying")

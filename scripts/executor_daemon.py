@@ -74,6 +74,25 @@ CORPUS_SIZE = int(os.environ.get("SN21_CORPUS_SIZE", "60"))
 BACKOFF_MAX_S = int(os.environ.get("SN21_PIPELINE_BACKOFF_MAX_S", "1800"))
 
 
+# Waiting for the basket (19 Dec 2026). A run that finds the day's basket not ready yet exits
+# BASKET_NOT_READY_RC (scripts.run_daily_pipeline.EXIT_BASKET_NOT_READY). That is not a failure: the loop looks
+# again every SN21_BASKET_POLL_S (default 60 s), without counting it or alerting, so the run starts within a
+# minute of the basket landing. From 5 to 18 Dec the failure backoff added 6-15 minutes after it had landed.
+# After SN21_BASKET_WAIT_MAX_S (default 90 min) of waiting the day's tries count as failed runs again, with
+# the backoff and the alert below, so a basket that never comes is still reported.
+BASKET_NOT_READY_RC = 75
+BASKET_POLL_S = int(os.environ.get("SN21_BASKET_POLL_S", "60"))
+BASKET_WAIT_MAX_S = int(os.environ.get("SN21_BASKET_WAIT_MAX_S", "5400"))
+
+
+def basket_poll_wait(waited_s: float, poll_s: int = None, max_s: int = None):
+    """Seconds to the next look while the day's basket is not ready, after waiting waited_s for it;
+    None once the wait has passed its limit (the try then counts as a failed run). Pure."""
+    poll_s = BASKET_POLL_S if poll_s is None else poll_s
+    max_s = BASKET_WAIT_MAX_S if max_s is None else max_s
+    return None if waited_s >= max_s else poll_s
+
+
 def next_wait(failures_in_a_row: int, interval_s: int = None, max_s: int = None) -> int:
     """Seconds to sleep before the next tick, after this many failed runs in a row."""
     interval_s = CHECK_INTERVAL_S if interval_s is None else interval_s
@@ -81,6 +100,22 @@ def next_wait(failures_in_a_row: int, interval_s: int = None, max_s: int = None)
     if failures_in_a_row <= 0:
         return interval_s
     return max(interval_s, min(interval_s * 2 ** (failures_in_a_row - 1), max_s))
+
+
+def after_tick(today_rc, failed: bool, failures: int, wait_since, now):
+    """(failures in a row, when the wait for today's basket began, seconds to sleep, still waiting for the
+    basket?) after one tick. today_rc is today's run's exit code (None when it did not run); failed, whether
+    anything else this tick failed (a catch-up day, an error in the loop). Pure."""
+    if today_rc == BASKET_NOT_READY_RC:
+        wait_since = wait_since or now
+        poll = None if failed else basket_poll_wait((now - wait_since).total_seconds())
+        if poll is not None:
+            return failures, wait_since, poll, True
+        failed = True
+    else:
+        wait_since = None
+    failures = failures + 1 if failed else 0
+    return failures, wait_since, next_wait(failures), False
 
 
 # The alert (22 Nov 2026): on 21 Nov nothing told anyone the run was failing,
@@ -234,9 +269,9 @@ def main():
     except Exception as e:   # labelling must never block the daemon
         log(f"tkey backfill skipped ({e})")
     rerun_pending = bool(RERUN_DAY)
-    failures, failures_day = 0, None
+    failures, failures_day, basket_wait_since = 0, None, None
     while True:
-        failed = False
+        failed, today_rc = False, None
         try:
             failed = any(rc != 0 for _, rc in catch_up(datetime.now(timezone.utc).date()))
         except Exception as exc:   # the supervisor must never die
@@ -249,10 +284,10 @@ def main():
                     rerun_today or not run_record_exists(day)):
                 _BUSY["reason"] = "the daily basket run is in progress"
                 try:
-                    rc = run_pipeline(day)
+                    rc = today_rc = run_pipeline(day)
                 finally:
                     _BUSY["reason"] = None
-                failed = failed or rc != 0
+                failed = failed or rc not in (0, BASKET_NOT_READY_RC)
                 if rerun_today and rc == 0:
                     rerun_pending = False
                     log(f"rerun override for {RERUN_DAY} satisfied "
@@ -266,10 +301,13 @@ def main():
             log(f"ERROR in check loop (continuing): {exc}")
             failed = True
         if failures_day != day:
-            failures, failures_day = 0, day
-        failures = failures + 1 if failed else 0
-        wait = next_wait(failures)
-        if failures:
+            failures, failures_day, basket_wait_since = 0, day, None
+        failures, basket_wait_since, wait, waiting = after_tick(
+            today_rc, failed, failures, basket_wait_since, now)
+        if waiting:
+            log(f"basket not ready - waited {int((now - basket_wait_since).total_seconds()) // 60} min, "
+                f"next look in {wait} s")
+        elif failures:
             log(f"run failed {failures} time(s) in a row today - next try in {wait // 60} min")
             if should_alert(failures):
                 post_failure_alert(day, failures, wait)
