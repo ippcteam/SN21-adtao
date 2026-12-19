@@ -30,6 +30,8 @@ import json
 import os
 from datetime import date, timedelta
 
+from hope import ledger_files
+
 SWITCH_ENV = "SN21_UNCHANGED_REMOVAL_FROM"
 RECORD = os.path.join("registry", "_digest_since.json")
 MAX_DAYS = 40
@@ -129,7 +131,7 @@ def _ran_on(root: str, day: str) -> dict:
 
     d = shadow.shadow_dir(root, day)
     ran = {}
-    for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+    for fn in sorted(ledger_files.listdir(d)) if os.path.isdir(d) else []:
         if not fn.endswith(".jsonl"):
             continue
         last = shadow.last_record(root, day, fn[:-6]) or {}
@@ -192,7 +194,9 @@ def _day_held(root: str, day: str) -> str:
     from hope.backtest import shadow
 
     d = shadow.shadow_dir(root, day)
-    sizes = [e.stat().st_size for e in os.scandir(d) if e.name.endswith(".jsonl")] if os.path.isdir(d) else []
+    # plain sizes: a day kept compressed holds what it held (19 Dec 2026)
+    sizes = ([ledger_files.plain_size(os.path.join(d, fn)) for fn in ledger_files.listdir(d) if fn.endswith(".jsonl")]
+             if os.path.isdir(d) else [])
     return f"{len(sizes)}:{sum(sizes)}"
 
 

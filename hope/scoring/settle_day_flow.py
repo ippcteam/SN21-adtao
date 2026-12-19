@@ -91,6 +91,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
+from hope import ledger_files
 from hope.backtest.gate import METRICS, QUANTILES, pinball
 from hope.scoring import standing_ledger
 from hope.scoring.daily_score_flow import HorizonResult, day_flow, resolution_in_force
@@ -625,10 +626,10 @@ def load_prediction_index(
             continue
         if not_before is not None and _shadow_day_before(day_dir, not_before):
             continue
-        for fn in sorted(os.listdir(d)):
+        for fn in sorted(ledger_files.listdir(d)):
             if not fn.endswith(".jsonl"):
                 continue
-            with open(os.path.join(d, fn)) as f:
+            with ledger_files.open_text(os.path.join(d, fn)) as f:
                 for line in f:
                     line = line.strip()
                     if not line:

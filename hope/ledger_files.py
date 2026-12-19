@@ -8,6 +8,9 @@ here, so a compressed day reads exactly as before:
   exists(p)     p, or p + '.gz'
   stat(p)       os.stat of whichever of the two is there
   open_text(p)  p, else p + '.gz' decompressed; FileNotFoundError for p when neither is there
+  plain_size(p) the size of p as a plain file, whichever of the two is there
+
+Since 19 Dec 2026 the same holds for the model files of an old shadow day, shadow/<day>/<hotkey>.jsonl.
 
 The plain file wins when both are there (the compression step writes the .gz, then removes the plain
 file). Derived names (the standing index, the fingerprint index, the mirror's paths) stay the plain
@@ -50,6 +53,19 @@ def open_text(path: str):
         if os.path.exists(path + GZ):
             return gzip.open(path + GZ, "rt", encoding="utf-8")
         raise
+
+
+def plain_size(path: str) -> int:
+    """The bytes of `path` as a plain file: its own size, or, for a .gz, the size the gzip trailer records
+    (exact below 4 GB, which every ledger file is)."""
+    try:
+        return os.stat(path).st_size
+    except FileNotFoundError:
+        if not os.path.exists(path + GZ):
+            raise
+    with open(path + GZ, "rb") as f:
+        f.seek(-4, os.SEEK_END)
+        return int.from_bytes(f.read(4), "little")
 
 
 def listdir(directory: str) -> list[str]:

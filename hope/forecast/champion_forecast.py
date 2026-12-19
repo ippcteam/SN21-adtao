@@ -26,6 +26,8 @@ import os
 import threading
 import time
 
+from hope import ledger_files
+
 WHATIF_PREFIX = "whatif"
 MAX_EPISODES = 20
 FORECAST_WALL_S = 75           # the caller gives up at 90 s
@@ -103,10 +105,10 @@ def _pinned_ref(ledger_root: str, hotkey: str) -> str:
     days = sorted((d for d in os.listdir(shadow) if len(d) == 10), reverse=True) if os.path.isdir(shadow) else []
     for d in days[:SHADOW_LOOKBACK_DAYS]:
         p = os.path.join(shadow, d, f"{hotkey}.jsonl")
-        if not os.path.exists(p):
+        if not ledger_files.exists(p):
             continue
         last = None
-        with open(p) as f:
+        with ledger_files.open_text(p) as f:
             for line in f:
                 if line.strip():
                     last = json.loads(line)

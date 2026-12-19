@@ -43,6 +43,7 @@ _PLATFORM_PATH = os.environ.get("SN21_PLATFORM_PATH")
 if _PLATFORM_PATH:
     sys.path.insert(0, _PLATFORM_PATH)
 
+from hope import ledger_files
 from hope.backtest.container_runner import run_basket_docker
 from hope.backtest.shadow import ShadowModel, run_shadow_day
 
@@ -68,7 +69,7 @@ def ledger_days(root):
     # behind with no prediction file, and treating that as done would skip the
     # day forever.
     return {name for name in os.listdir(d)
-            if os.path.isfile(os.path.join(d, name, "reference-v1.jsonl"))}
+            if ledger_files.exists(os.path.join(d, name, "reference-v1.jsonl"))}
 
 
 def load_basket_episodes(session, release_key):
@@ -128,7 +129,7 @@ def reconcile_heartbeats(session, root, have):
         episodes = preds = 0
         ok = False
         try:
-            with open(path) as f:
+            with ledger_files.open_text(path) as f:
                 for line in f:
                     rec = json.loads(line)
                     episodes = rec.get("episodes_in") or 0

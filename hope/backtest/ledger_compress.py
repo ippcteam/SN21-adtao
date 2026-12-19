@@ -12,6 +12,13 @@ must equal the plain file's; then it becomes <day>.json.gz, the standing index i
 <day>.json is removed. Only with SN21_LEDGER_COMPRESS_APPLY=1. Otherwise a dry run: it lists what is due
 and compresses the oldest one in memory to report the ratio, and writes nothing.
 
+Old shadow days too (19 Dec 2026): the model files of a shadow day older than SN21_LEDGER_COMPRESS_SHADOW_DAYS
+(45), shadow/<day>/<hotkey>.jsonl, are kept the same way, at most SN21_LEDGER_COMPRESS_SHADOW_MAX_DAYS (3) days a
+run, only with SN21_LEDGER_COMPRESS_SHADOW_APPLY=1 (a dry run otherwise). Every reader of them goes through
+hope.ledger_files, and appending to a compressed day is refused (hope.backtest.shadow). The longest look back
+at a shadow day is 45 days (the digest check in hope.privacy.release_ledger); the full scans (first settle,
+the 40-day rule's day sizes) read them through ledger_files too. The day's marker files stay plain.
+
 The way back: a commit from before hope.ledger_files reads only <day>.json, so it would lose every compressed day
 without a word (and copy precedence would change). Before running such a commit, restore them all:
   python3 -m hope.backtest.ledger_compress --restore            # lists what it would restore
@@ -32,6 +39,10 @@ DAYS_ENV = "SN21_LEDGER_COMPRESS_DAYS"
 MAX_ENV = "SN21_LEDGER_COMPRESS_MAX"
 DEFAULT_DAYS = 45
 DEFAULT_MAX = 5
+SHADOW_APPLY_ENV = "SN21_LEDGER_COMPRESS_SHADOW_APPLY"
+SHADOW_DAYS_ENV = "SN21_LEDGER_COMPRESS_SHADOW_DAYS"
+SHADOW_MAX_ENV = "SN21_LEDGER_COMPRESS_SHADOW_MAX_DAYS"
+DEFAULT_SHADOW_MAX_DAYS = 3
 CHUNK = 1 << 20
 LEVEL = 6
 
@@ -64,6 +75,28 @@ def due(root: str, today: date, keep_days: int) -> list[tuple[str, int]]:
     return out
 
 
+def shadow_due(root: str, today: date, keep_days: int) -> list[tuple[str, list[tuple[str, int]]]]:
+    """(day, [(path, bytes)]) of each shadow day older than keep_days with a plain model file, oldest first."""
+    base = os.path.join(root, "shadow")
+    if not os.path.isdir(base):
+        return []
+    floor = (today - timedelta(days=keep_days)).isoformat()
+    out = []
+    for day in sorted(os.listdir(base)):
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            continue
+        d = os.path.join(base, day)
+        if day >= floor or not os.path.isdir(d):
+            continue
+        files = [(os.path.join(d, fn), os.path.getsize(os.path.join(d, fn))) for fn in sorted(os.listdir(d))
+                 if fn.endswith(".jsonl") and not fn.startswith("_")]
+        if files:
+            out.append((day, files))
+    return out
+
+
 def _sha256_of(stream) -> str:
     h = hashlib.sha256()
     for chunk in iter(lambda: stream.read(CHUNK), b""):
@@ -81,13 +114,18 @@ def compressed_size(path: str) -> int:
     return n + len(z.flush())
 
 
+def _is_receipt(path: str) -> bool:
+    return os.path.basename(os.path.dirname(path)) == "receipts"
+
+
 def compress_one(path: str) -> int:
-    """Keep one receipt as <path>.gz, the same bytes inside. Returns the .gz size. Raises, leaving the plain
-    file as it was, when the copy does not read back the same."""
+    """Keep one receipt, or one model file of an old shadow day, as <path>.gz, the same bytes inside. Returns
+    the .gz size. Raises, leaving the plain file as it was, when the copy does not read back the same."""
     from hope.scoring.standing_method import _receipt_stamp, restamp_standing_index
 
     gz, tmp = path + ledger_files.GZ, path + ledger_files.GZ + ".tmp"
-    old_stamp = _receipt_stamp(path)
+    receipt = _is_receipt(path)
+    old_stamp = _receipt_stamp(path) if receipt else None
     try:
         with open(path, "rb") as src, open(tmp, "wb") as raw:
             with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=LEVEL, mtime=0) as dst:
@@ -106,7 +144,8 @@ def compress_one(path: str) -> int:
             os.remove(tmp)
         raise
     os.remove(path)
-    restamp_standing_index(path, old_stamp)
+    if receipt:
+        restamp_standing_index(path, old_stamp)
     return os.path.getsize(gz)
 
 
@@ -139,13 +178,46 @@ def run_ledger_compress(root: str, today: date, environ=os.environ) -> dict:
     return out
 
 
+def run_shadow_compress(root: str, today: date, environ=os.environ) -> dict:
+    """Compress (or, by default, only count) the model files of the shadow days that are due, whole days at a
+    time, oldest first. A file that fails is left plain and named; the rest of its day goes on."""
+    keep_days = _int(environ, SHADOW_DAYS_ENV, DEFAULT_DAYS)
+    most = _int(environ, SHADOW_MAX_ENV, DEFAULT_SHADOW_MAX_DAYS)
+    apply = (environ.get(SHADOW_APPLY_ENV) or "").strip() == "1"
+    days = shadow_due(root, today, keep_days)
+    out = {"mode": "apply" if apply else "dry run", "keep_days": keep_days, "max_days": most,
+           "due_days": len(days), "due_mb": round(sum(b for _, fs in days for _, b in fs) / 1e6, 1),
+           "days_done": [], "files": 0, "mb_before": 0.0, "mb_after": 0.0, "failed": []}
+    if not days:
+        return out
+    if not apply:
+        p, b = max(days[0][1], key=lambda f: f[1])
+        gz = compressed_size(p)
+        out["sample"] = {"file": f"{days[0][0]}/{os.path.basename(p)}", "mb": round(b / 1e6, 1),
+                         "gz_mb": round(gz / 1e6, 1), "ratio": round(gz / b, 3) if b else None}
+        return out
+    before = after = 0
+    for day, files in days[:most]:
+        for p, b in files:
+            try:
+                after += compress_one(p)
+                before += b
+                out["files"] += 1
+            except (OSError, ValueError) as e:
+                out["failed"].append(f"{day}/{os.path.basename(p)}: {str(e)[:120]}")
+        out["days_done"].append(day)
+    out["mb_before"], out["mb_after"] = round(before / 1e6, 1), round(after / 1e6, 1)
+    return out
+
+
 def restore_one(path: str) -> int:
     """<path>.gz back to the plain <path>, the same bytes checked, the standing index moved back. Returns the plain
     size. Raises, leaving the .gz as it was, when the copy does not read back the same."""
     from hope.scoring.standing_method import _receipt_stamp, restamp_standing_index
 
     gz, tmp = path + ledger_files.GZ, path + ".restore.tmp"
-    old_stamp = _receipt_stamp(path)
+    receipt = _is_receipt(path)
+    old_stamp = _receipt_stamp(path) if receipt else None
     try:
         with gzip.open(gz, "rb") as src, open(tmp, "wb") as dst:
             h = hashlib.sha256()
@@ -163,24 +235,33 @@ def restore_one(path: str) -> int:
             os.remove(tmp)
         raise
     os.remove(gz)
-    restamp_standing_index(path, old_stamp)
+    if receipt:
+        restamp_standing_index(path, old_stamp)
     return os.path.getsize(path)
 
 
 def compressed(root: str) -> list[str]:
-    """The plain path of every receipt kept compressed, oldest first."""
+    """The plain path of every receipt, then every shadow model file, kept compressed, oldest first."""
+    out = []
     d = os.path.join(root, "receipts")
-    if not os.path.isdir(d):
-        return []
-    return [os.path.join(d, n[:-len(ledger_files.GZ)]) for n in sorted(os.listdir(d))
-            if n.endswith(".json" + ledger_files.GZ)]
+    if os.path.isdir(d):
+        out += [os.path.join(d, n[:-len(ledger_files.GZ)]) for n in sorted(os.listdir(d))
+                if n.endswith(".json" + ledger_files.GZ)]
+    base = os.path.join(root, "shadow")
+    for day in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        sd = os.path.join(base, day)
+        if os.path.isdir(sd):
+            out += [os.path.join(sd, n[:-len(ledger_files.GZ)]) for n in sorted(os.listdir(sd))
+                    if n.endswith(".jsonl" + ledger_files.GZ)]
+    return out
 
 
 def main(argv=None) -> int:
     import argparse
     import json
 
-    ap = argparse.ArgumentParser(description="Restore every compressed receipt (before running an older commit).")
+    ap = argparse.ArgumentParser(description="Restore every compressed receipt and shadow file "
+                                             "(before running an older commit).")
     ap.add_argument("--restore", action="store_true", required=True)
     ap.add_argument("--apply", action="store_true", help="restore them; without it, only list")
     ap.add_argument("--ledger-root", default=os.environ.get("SN21_LEDGER_ROOT", "/var/data/sn21/ledger"))

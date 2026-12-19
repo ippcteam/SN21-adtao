@@ -484,6 +484,8 @@ def stage_shadow(ledger_root, basket_key, episodes, include_reference):
     # killed for memory on 4 Nov 2026) is finished, not skipped: only the
     # models with no record yet are run, so every prediction already written
     # stays as it was.
+    # A day kept compressed (older than 45 days) is closed to new runs: refused before any record is written
+    _shadow_store.refuse_compressed_day(ledger_root, _guard_day)
     resumed = already_ran and not _shadow_store.run_complete(ledger_root, _guard_day)
     # A finished day whose models failed on OUR side (low disk, a failed pull,
     # our timeout) with nothing delivered is run again for those models only
@@ -1773,6 +1775,15 @@ def main():
     except Exception as e:
         record["stages"]["ledger_compress"] = {"error": str(e)}
         log(f"[ledger-compress] ERROR (non-fatal) {e}")
+    # 9c. old shadow days kept compressed the same way, with SN21_LEDGER_COMPRESS_SHADOW_APPLY=1 (19 Dec 2026)
+    try:
+        from hope.backtest.ledger_compress import run_shadow_compress
+        s = run_shadow_compress(args.ledger_root, day)
+        record["stages"]["shadow_compress"] = s
+        log(f"[shadow-compress] {json.dumps(s, default=str)[:900]}")
+    except Exception as e:
+        record["stages"]["shadow_compress"] = {"error": str(e)}
+        log(f"[shadow-compress] ERROR (non-fatal) {e}")
 
     record["elapsed_s"] = round(time.time() - started, 1)
     path = write_run_record(args.ledger_root, record)

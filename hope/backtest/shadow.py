@@ -19,8 +19,8 @@ import os
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from pathlib import Path
 
+from hope import ledger_files
 from hope.backtest.container_runner import RunResult
 from hope.publication.rail import attest, build_document, document_sha256
 from hope.scoring.episode_average import ScoredEpisode, standing
@@ -59,11 +59,32 @@ EXECUTOR_ERROR_PREFIX = "executor_error:"
 _DAY_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def day_compressed(root: str, day: str) -> bool:
+    """Is any model file of the day kept compressed? Such a day is closed to new runs until it is restored."""
+    d = shadow_dir(root, day)
+    return os.path.isdir(d) and any(n.endswith(".jsonl" + ledger_files.GZ) for n in os.listdir(d))
+
+
+def refuse_compressed_day(root: str, day: str) -> None:
+    """Refuse a run on a compressed day BEFORE any model runs (the per-file check in record_day comes only
+    after a model has run). Restore: python3 -m hope.backtest.ledger_compress --restore --apply"""
+    if day_compressed(root, day):
+        raise RuntimeError(f"shadow day {day} is kept compressed; restore it before running models on it")
+
+
+def _refuse_compressed(path: str) -> None:
+    """A model's file on an old day may be kept compressed (hope.backtest.ledger_compress). Appending to it
+    would start a plain file beside the .gz, and the plain file is the one read: refuse instead."""
+    if os.path.exists(path + ledger_files.GZ):
+        raise RuntimeError(f"{path}: this day's predictions are kept compressed; restore it before writing to it")
+
+
 def record_day(root: str, day: str, model: ShadowModel, result: RunResult) -> str:
     """Append one model's day-run to the shadow ledger. Returns the path."""
     d = shadow_dir(root, day)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"{model.hotkey}.jsonl")
+    _refuse_compressed(path)
     with open(path, "a") as f:
         f.write(json.dumps({
             "day": day, "hotkey": model.hotkey, "image_digest": model.image_digest,
@@ -98,10 +119,10 @@ def record_run_marker(root: str, day: str, episodes: int, models: int,
 def last_record(root: str, day: str, hotkey: str) -> dict | None:
     """The operative (last) ledger line for one model on one day, or None."""
     path = os.path.join(shadow_dir(root, day), f"{hotkey}.jsonl")
-    if not os.path.exists(path):
+    if not ledger_files.exists(path):
         return None
     last = None
-    with open(path) as f:
+    with ledger_files.open_text(path) as f:
         for line in f:
             line = line.strip()
             if line:
@@ -157,6 +178,7 @@ def record_supplement(root: str, day: str, model: ShadowModel, result: RunResult
     d = shadow_dir(root, day)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"{model.hotkey}.jsonl")
+    _refuse_compressed(path)
     with open(path, "a") as f:
         f.write(json.dumps(line, default=str) + "\n")
     return path
@@ -177,7 +199,7 @@ def subnet_ran(root: str, day: str) -> bool:
         return False
     if os.path.exists(os.path.join(d, RUN_MARKER)):
         return True
-    return any(fn.endswith(".jsonl") for fn in os.listdir(d))
+    return any(fn.endswith(".jsonl") for fn in ledger_files.listdir(d))
 
 
 def run_complete(root: str, day: str) -> bool:
@@ -288,7 +310,7 @@ def day_models(root: str, day: str) -> set:
     d = shadow_dir(root, day)
     if not os.path.isdir(d):
         return set()
-    return {fn[:-6] for fn in os.listdir(d) if fn.endswith(".jsonl")}
+    return {fn[:-6] for fn in ledger_files.listdir(d) if fn.endswith(".jsonl")}
 
 
 def shadow_days(root: str) -> list:
@@ -332,7 +354,7 @@ def day_run_status(root: str, day: str) -> dict:
     out: dict = {}
     if not os.path.isdir(d):
         return out
-    for fn in sorted(os.listdir(d)):
+    for fn in sorted(ledger_files.listdir(d)):
         if not fn.endswith(".jsonl"):
             continue
         hotkey = fn[:-6]
@@ -343,7 +365,7 @@ def day_run_status(root: str, day: str) -> dict:
         # is precisely backwards for a liveness policy. Absence of a status is
         # not a status; it is also not an eraser of one.
         last_with_status = None
-        with open(os.path.join(d, fn)) as f:
+        with ledger_files.open_text(os.path.join(d, fn)) as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -380,12 +402,12 @@ def day_coverage(root: str, day: str) -> dict:
     out: dict = {}
     if not os.path.isdir(d):
         return out
-    for fn in sorted(os.listdir(d)):
+    for fn in sorted(ledger_files.listdir(d)):
         if not fn.endswith(".jsonl"):
             continue
         hotkey = fn[:-6]
         last_with_coverage = None
-        with open(os.path.join(d, fn)) as f:
+        with ledger_files.open_text(os.path.join(d, fn)) as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -406,11 +428,12 @@ def finalize_day(root: str, day: str, generated_at: str,
     d = shadow_dir(root, day)
     per_model = {}
     if os.path.isdir(d):
-        for fn in sorted(os.listdir(d)):
+        for fn in sorted(ledger_files.listdir(d)):
             if not fn.endswith(".jsonl"):
                 continue
             hotkey = fn[:-6]
-            raw = Path(d, fn).read_text().splitlines()
+            with ledger_files.open_text(os.path.join(d, fn)) as f:
+                raw = f.read().splitlines()
             lines = [json.loads(l) for l in raw if l.strip()]
             last = lines[-1] if lines else {}
             per_model[hotkey] = {
@@ -455,6 +478,7 @@ def run_shadow_day(day: str, episodes: list[dict], models: Iterable[ShadowModel]
     models = list(models)
     workers = shadow_workers() if workers is None else max(1, int(workers))
     summary = {}
+    refuse_compressed_day(root, day)
     record_run_plan(root, day, [m.hotkey for m in models])
 
     def _note(m, res):

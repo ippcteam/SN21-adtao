@@ -29,6 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir))
 
+from hope import ledger_files
 from hope.backtest.chain_commitments import model_commitments_at_block
 from hope.backtest.container_runner import RunResult, _parse_output
 from hope.backtest.model_registry import parse_model_commitment
@@ -41,6 +42,7 @@ from hope.backtest.ns_sandbox import (
 from hope.backtest.oci_pull import PullError, pull_and_unpack
 from hope.backtest.shadow import (
     ShadowModel,
+    day_compressed,
     record_day,
     record_run_marker,
     shadow_dir,
@@ -97,11 +99,11 @@ def _sealed_digests(ledger_root: str, day: str, hotkey: str) -> set:
     ledger. The backfill is resumable off this: a long run that dies part-way
     must resume, not restart, and must never double-seal."""
     path = os.path.join(shadow_dir(ledger_root, day), f"{hotkey}.jsonl")
-    if not os.path.exists(path):
+    if not ledger_files.exists(path):
         return set()
     seen = set()
     try:
-        with open(path) as f:
+        with ledger_files.open_text(path) as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -158,6 +160,10 @@ def main():
     d0 = date.fromisoformat(args.frm)
     d1 = date.fromisoformat(args.to)
     days = [d0 + timedelta(days=i) for i in range((d1 - d0).days + 1)]
+    closed = [d.isoformat() for d in days if day_compressed(args.ledger_root, d.isoformat())]
+    if closed:
+        raise SystemExit(f"shadow days kept compressed: {', '.join(closed)}; restore them first "
+                         "(python3 -m hope.backtest.ledger_compress --restore --apply)")
     os.makedirs(args.ledger_root, exist_ok=True)
     os.makedirs(args.workdir, exist_ok=True)
 

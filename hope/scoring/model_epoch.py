@@ -28,6 +28,7 @@ import os
 from collections.abc import Mapping
 from datetime import date, timedelta
 
+from hope import ledger_files
 from hope.scoring.episode_average import ScoredEpisode
 
 MODEL_SINCE_FILE = "model_since.json"
@@ -93,7 +94,7 @@ def model_since_from_shadow(root: str, previous: Mapping | None = None,
     cutoff = (as_of - timedelta(days=window_days + min_gap_days)).isoformat()
     in_span = [d for d in days if d >= cutoff]
     latest_dir = os.path.join(root, "shadow", latest)
-    hotkeys = sorted(fn[:-6] for fn in os.listdir(latest_dir) if fn.endswith(".jsonl"))
+    hotkeys = sorted(fn[:-6] for fn in ledger_files.listdir(latest_dir) if fn.endswith(".jsonl"))
     out: dict = dict(previous or {})
     for hk in hotkeys:
         current = _digest_on(root, latest, hk)

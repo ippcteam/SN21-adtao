@@ -68,6 +68,10 @@ def main(argv=None) -> int:
     if not shadow_store.subnet_ran(args.ledger_root, day):
         log(f"shadow day {day} has not run — nothing to supplement; run the daily pipeline instead")
         return 2
+    if shadow_store.day_compressed(args.ledger_root, day):
+        log(f"shadow day {day} is kept compressed - restore it first (python3 -m hope.backtest.ledger_compress "
+            "--restore --apply); nothing run")
+        return 2
 
     payloads = fetch_basket_payloads(args.basket)
     added = added_payloads(args.ledger_root, args.basket, payloads)

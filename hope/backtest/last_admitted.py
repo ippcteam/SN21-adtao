@@ -22,6 +22,7 @@ import json
 import os
 from datetime import date
 
+from hope import ledger_files
 from hope.backtest.shadow import ShadowModel
 
 SWITCH_ENV = "SN21_KEEP_LAST_ADMITTED_FROM"
@@ -81,7 +82,7 @@ def seed_from_ledger(root: str, admitted: set, days: int = SEED_DAYS) -> dict:
     record: dict = {}
     for day in list(reversed(shadow.shadow_days(root)))[:days]:
         d = shadow.shadow_dir(root, day)
-        for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        for fn in sorted(ledger_files.listdir(d)) if os.path.isdir(d) else []:
             if not fn.endswith(".jsonl"):
                 continue
             hk = fn[:-6]

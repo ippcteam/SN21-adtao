@@ -30,6 +30,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
+from hope import ledger_files
+
 LEFT_EARNING_SET = "left_earning_set"
 DETHRONED = "dethroned"
 MAX_EMBARGO = "max_embargo"
@@ -206,10 +208,10 @@ def _ref_before(ledger_root: str, day: date, hotkey: str) -> str | None:
     for n in range(1, DIGEST_LOOKBACK_DAYS + 1):
         p = os.path.join(ledger_root, "shadow", (day - timedelta(days=n)).isoformat(),
                          f"{hotkey}.jsonl")
-        if not os.path.exists(p):
+        if not ledger_files.exists(p):
             continue
         last = None
-        with open(p) as f:
+        with ledger_files.open_text(p) as f:
             for line in f:
                 if line.strip():
                     last = json.loads(line)
