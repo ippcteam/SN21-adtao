@@ -334,6 +334,30 @@ def removed_hotkeys(root: str, day: str) -> frozenset:
 PROBES_DIR = os.path.join("registry", "_removed_probes")
 PROBES_PER_DAY_ENV = "SN21_UNCHANGED_PROBES_PER_DAY"
 DEFAULT_PROBES_PER_DAY = 4
+# On the first day a corpus is in force every removed model is probed before any new model is judged
+# (bpJwwF1S, 19 Dec 2026): at 4 a day a held-out move left the removed models not yet probed uncovered for days,
+# so a rebuilt copy of one could be admitted in that gap. The limit is a safety net for the run's length.
+PROBES_NEW_CORPUS_ENV = "SN21_UNCHANGED_PROBES_NEW_CORPUS_MAX"
+DEFAULT_PROBES_NEW_CORPUS = 60
+CORPORA_SEEN = os.path.join("registry", "_probe_corpora.json")
+
+
+def corpus_first_day(root: str, corpus_sha: str, today: str) -> str:
+    """The first day the probes saw this corpus in force, recorded on first sight (today)."""
+    path = os.path.join(root, CORPORA_SEEN)
+    try:
+        with open(path) as f:
+            seen = json.load(f)
+    except (OSError, ValueError):
+        seen = {}
+    key = str(corpus_sha)[:16]
+    if key not in seen:
+        seen[key] = today
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w") as f:
+            json.dump(seen, f, indent=1, sort_keys=True)
+        os.replace(path + ".tmp", path)
+    return seen[key]
 
 
 def _probe_dir(root: str, corpus_sha: str) -> str:
@@ -367,14 +391,19 @@ def load_probes(root: str, corpus_sha: str) -> dict:
     return out
 
 
-def probes_due(root: str, corpus_sha: str, environ=os.environ) -> list[tuple[str, str]]:
+def probes_due(root: str, corpus_sha: str, environ=os.environ, today: str | None = None) -> list[tuple[str, str]]:
     """(digest, image ref) of removed models with no probe on this corpus yet,
-    oldest removal first, at most SN21_UNCHANGED_PROBES_PER_DAY. The ref is our
-    private copy when we hold one (hope.privacy.keep), else the miner's image."""
+    oldest removal first, at most SN21_UNCHANGED_PROBES_PER_DAY, or, on the
+    corpus's first day in force (`today`), SN21_UNCHANGED_PROBES_NEW_CORPUS_MAX.
+    The ref is our private copy when we hold one (hope.privacy.keep), else the
+    miner's image."""
+    first = today is not None and corpus_first_day(root, corpus_sha, today) == today
+    env, default = ((PROBES_NEW_CORPUS_ENV, DEFAULT_PROBES_NEW_CORPUS) if first
+                    else (PROBES_PER_DAY_ENV, DEFAULT_PROBES_PER_DAY))
     try:
-        cap = int(environ.get(PROBES_PER_DAY_ENV) or DEFAULT_PROBES_PER_DAY)
+        cap = int(environ.get(env) or default)
     except ValueError:
-        cap = DEFAULT_PROBES_PER_DAY
+        cap = default
     from hope.privacy import keep
     have = set(load_probes(root, corpus_sha))
     removed = (load(root) or empty()).get("removed") or {}

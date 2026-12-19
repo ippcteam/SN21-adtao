@@ -11,7 +11,7 @@ def test_the_probe_line_counts_our_copy_and_the_miners_image(monkeypatch):
     from hope.validator import daily_stream_weights as w
     monkeypatch.setattr(U, "enabled", lambda day: True)
     monkeypatch.setattr(w, "lineage_params_from_env", lambda env: SimpleNamespace(configured=lambda: True))
-    monkeypatch.setattr(U, "probes_due", lambda root, sha: [("d1", "ghcr.io/us/kept@d1"), ("d2", "miner/img@d2"),
+    monkeypatch.setattr(U, "probes_due", lambda root, sha, today=None: [("d1", "ghcr.io/us/kept@d1"), ("d2", "miner/img@d2"),
                                                             ("d3", "ghcr.io/us/kept@d3")])
     monkeypatch.setattr(keep, "kept_ref", lambda root, dg: {"d1": "ghcr.io/us/kept@d1",
                                                             "d3": "ghcr.io/us/kept@d3"}.get(dg))

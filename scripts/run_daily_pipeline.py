@@ -391,7 +391,7 @@ def _removed_model_check(ledger_root, corpus, corpus_info, run_basket):
     from hope.privacy import keep
     ran, failed, from_copy = 0, 0, 0
     try:
-        for dg, ref in U.probes_due(ledger_root, sha):
+        for dg, ref in U.probes_due(ledger_root, sha, today=today):   # all of them on a new corpus's first day
             ours = ref == keep.kept_ref(ledger_root, dg)   # our private copy (bpJwwF1S), else the miner's image
             res = run_basket(ref, corpus[0])
             if getattr(res, "ok", False) and getattr(res, "predictions", None):
