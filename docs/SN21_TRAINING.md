@@ -11,8 +11,10 @@ One route from published data to a container the subnet will run. Six steps,
 each with the exact command. If a step needs something that does not exist
 yet, it says so rather than inventing a CLI.
 
-> **From 8 Dec 2026, train on v5, v6, v7 and v8 together** (section 1). v8
-> (`training-v8-2026-12`) adds the next windows, **5 – 18 Oct 2026**, in v7's
+> **From 20 Dec 2026, train on v5, v6, v7, v8 and v9 together** (section 1).
+> v9 (`training-v9-2026-12`) adds the next windows, **19 Oct – 1 Nov 2026**, in
+> v8's shape, and is the first slice with **shared negative-list changes**.
+> v8 (`training-v8-2026-12`) adds the windows **5 – 18 Oct 2026**, in v7's
 > shape, and is the first slice in which **each action in a combined bundle
 > is its own change** on every record, as in live payloads from 2026-12-01
 > ([MINER_MODEL_SPEC.md](./MINER_MODEL_SPEC.md#each-action-in-a-combined-bundle-is-its-own-change-payload-correction-effective-2026-12-01)).
@@ -75,7 +77,8 @@ yet, it says so rather than inventing a CLI.
 > | v6 | 2026-08-15 – 2026-09-20 | published 2026-11-03 |
 > | v7 | 2026-09-21 – 2026-10-04 | published 2026-11-19 |
 > | v8 | 2026-10-05 – 2026-10-18 | published 2026-12-08 |
-> | v9 | 2026-10-19 – 2026-11-01 | 2026-12-17 |
+> | v9 | 2026-10-19 – 2026-11-01 | published 2026-12-20 |
+> | v10 | 2026-11-02 – 2026-11-15 | about 2026-12-31 |
 >
 > and every 2 weeks after that. A date can move by a few days when the checks
 > before publishing find something to fix; the new date is posted here first.
@@ -92,6 +95,30 @@ yet, it says so rather than inventing a CLI.
 > exactly as published. Each slice's `_manifest` says which codes it uses.
 
 ## 1. Get the data
+
+**Training data v9: the next windows (published 2026-12-20):**
+7,051 episodes, windows **2026-10-19 – 2026-11-01**, gzipped JSONL (43 MB;
+595 MB unpacked), first line a `_manifest`. The same record shape and label
+rules as v8, with one addition:
+
+- **Shared negative-list changes** are episodes: adding or removing negative
+  keywords in a shared list applied to Search campaigns (types
+  `SHARED_NEGATIVE_KEYWORD_ADD` / `SHARED_NEGATIVE_KEYWORD_REMOVE`, on their
+  own or inside a combined bundle). 822 of the 7,051 records include one.
+- Each action in a combined bundle is its own change, and the two payload
+  corrections from the run of 2026-11-07 are applied, as in v8. **Search
+  campaigns only**; every record has all three horizons.
+
+Codes in v9 are new to this slice: records cannot be joined to v8 or earlier.
+Performance Max episodes are not in v9 (they reach live baskets from the run
+of 2026-11-08). The held-out evaluation set has moved to windows after
+2026-11-01.
+
+```bash
+curl -L -o SN21_training_v9.jsonl.gz \
+  https://github.com/ippcteam/SN21-adtao/releases/download/training-v9-2026-12/SN21_training_v9.jsonl.gz
+gunzip SN21_training_v9.jsonl.gz
+```
 
 **Training data v8: the next windows (published 2026-12-08):**
 5,286 episodes, windows **2026-10-05 – 2026-10-18**, gzipped JSONL (22 MB;
