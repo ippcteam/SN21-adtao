@@ -936,6 +936,39 @@ def full_fetch_day(day: date) -> bool:
     return day.weekday() == 6
 
 
+# The Sunday fetch in pieces (21 Dec 2026). On 20 Dec the one unbounded request
+# had grown to 350,586 rows: the operator built it, but it reached the executor
+# as HTTP 520 and no miner was scored that day. The same range is now asked for
+# in pieces of at most FULL_FETCH_PIECE_DAYS settle days, each smaller than a
+# weekday's bounded request (the busiest month so far, December 2026, settles
+# about 110,000 rows). The first piece has no lower bound and ends on the floor,
+# so a row settled before it (none on 21 Dec; the first settled on 7 Apr 2026)
+# still arrives.
+FULL_FETCH_FLOOR = date(2026, 1, 1)
+FULL_FETCH_PIECE_DAYS = 30
+
+
+def outcome_windows(day: date, lookback_days: int | None) -> list[tuple[date | None, date]]:
+    """The (finalized_after, settled_on_or_before) of each request for `day`.
+
+    The endpoint's finalized_after is exclusive and settled_on_or_before
+    inclusive, so consecutive pieces that share an end and a start cover every
+    settle day once and together are exactly the unbounded answer."""
+    if lookback_days is None:
+        return [(None, day)]
+    if not full_fetch_day(day):
+        return [(day - timedelta(days=int(lookback_days)), day)]
+    if day <= FULL_FETCH_FLOOR:
+        return [(None, day)]
+    windows: list[tuple[date | None, date]] = [(None, FULL_FETCH_FLOOR)]
+    start = FULL_FETCH_FLOOR
+    while start < day:
+        end = min(start + timedelta(days=FULL_FETCH_PIECE_DAYS), day)
+        windows.append((start, end))
+        start = end
+    return windows
+
+
 def http_outcomes_provider(base_url: str, api_key: str, timeout_s: int = 60,
                            lookback_days: int | None = OUTCOMES_LOOKBACK_DAYS):
     """Settled outcomes over HTTP, so the host running the loop needs no
@@ -963,29 +996,37 @@ def http_outcomes_provider(base_url: str, api_key: str, timeout_s: int = 60,
     import urllib.error
     import urllib.request
 
-    def provider(day: date) -> list[SettledHorizon]:
+    def fetch(day: date, after: date | None, cutoff: date) -> dict:
         url = (f"{base_url.rstrip('/')}/internal/bittensor/v1/daily/outcomes"
-               f"?settled_on_or_before={day.isoformat()}")
-        # Once a week the request is unbounded: a row that was never entered
-        # for longer than the window (an outage, a repair) must still enter,
-        # late, rather than never. The entered markers make the extra rows a
-        # no-op, and the prediction index is sized to the rows that are new,
-        # so the weekly full fetch costs a download, not memory.
-        if lookback_days is not None and not full_fetch_day(day):
-            after = day - timedelta(days=int(lookback_days))
+               f"?settled_on_or_before={cutoff.isoformat()}")
+        if after is not None:
             url += f"&finalized_after={after.isoformat()}"
         req = urllib.request.Request(url, headers={"X-API-Key": api_key})
         try:
             with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                payload = _json.loads(resp.read().decode())
+                return _json.loads(resp.read().decode())
         except urllib.error.HTTPError as exc:
             raise RuntimeError(
                 f"settled-outcomes endpoint returned {exc.code} — the loop "
                 f"cannot score {day} without it, and scoring a partial day "
                 f"would write receipts that never settle correctly") from exc
 
+    def provider(day: date) -> list[SettledHorizon]:
+        # Once a week the request reaches back to the start: a row that was
+        # never entered for longer than the window (an outage, a repair) must
+        # still enter, late, rather than never. The entered markers make the
+        # extra rows a no-op, and the prediction index is sized to the rows
+        # that are new, so the weekly full fetch costs a download, not memory.
+        # It comes in pieces (outcome_windows); one failed piece fails the day.
+        windows = outcome_windows(day, lookback_days)
+        outcomes: list = []
+        payload: dict = {}
+        for after, cutoff in windows:
+            payload = fetch(day, after, cutoff)
+            outcomes.extend(payload.get("outcomes", []))
+
         rows = []
-        for r in payload.get("outcomes", []):
+        for r in outcomes:
             rows.append(SettledHorizon(
                 episode_id=str(r["episode_id"]),
                 horizon_days=int(r["horizon_days"]),
@@ -1006,6 +1047,7 @@ def http_outcomes_provider(base_url: str, api_key: str, timeout_s: int = 60,
             ))
         # The horizons the endpoint left out as censored, by reason, for the
         # ones settling on this day: the receipt states them (SN21_VERIFYING).
+        # `payload` is the last piece's, the only one asked for the day itself.
         # Until 4 Nov 2026 only the database reader filled this, so every
         # receipt written over HTTP said {}. An operator that does not send
         # the field yet reads as nothing censored, as before.

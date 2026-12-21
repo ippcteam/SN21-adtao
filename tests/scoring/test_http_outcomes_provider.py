@@ -117,21 +117,111 @@ def test_the_request_is_bounded_to_the_lookback_window():
     assert "finalized_after" not in captured["url"]
 
 
+def _windows(urls):
+    """(finalized_after or None, settled_on_or_before) of each request, in order."""
+    from urllib.parse import parse_qs, urlparse
+    out = []
+    for u in urls:
+        q = parse_qs(urlparse(u).query)
+        out.append((q.get("finalized_after", [None])[0], q["settled_on_or_before"][0]))
+    return out
+
+
 def test_sunday_is_the_weekly_unbounded_fetch():
     """A row never entered for longer than the window (an outage) must still
-    enter late rather than never; the markers make the extra rows a no-op."""
+    enter late rather than never; the markers make the extra rows a no-op.
+    Since 21 Dec 2026 the whole range is asked for in pieces (below), so the
+    first piece is the one with no lower bound."""
     from hope.scoring.settle_day_flow import full_fetch_day
-    captured = {}
+    urls = []
 
     def fake_urlopen(req, timeout=None):
-        captured["url"] = req.full_url
+        urls.append(req.full_url)
         return _Resp(PAYLOAD)
 
     sunday = date(2026, 9, 13)
     assert full_fetch_day(sunday) and not full_fetch_day(date(2026, 9, 14))
     with patch("urllib.request.urlopen", fake_urlopen):
         http_outcomes_provider("https://api.example", "k")(sunday)
-    assert "finalized_after" not in captured["url"]
+    assert "finalized_after" not in urls[0]
+
+
+def test_sundays_full_fetch_comes_in_pieces_that_cover_every_day_once():
+    """20 Dec 2026: the unbounded Sunday request had grown to 350,586 rows and
+    reached the executor as HTTP 520, so no miner was scored that day. The same
+    range is now asked for in pieces of at most FULL_FETCH_PIECE_DAYS: the first
+    has no lower bound, each next one starts where the last ended (the endpoint's
+    finalized_after is exclusive, settled_on_or_before inclusive), and the last
+    ends on the day, so together they are exactly the unbounded answer."""
+    from datetime import date as _d, timedelta
+
+    from hope.scoring.settle_day_flow import FULL_FETCH_FLOOR, FULL_FETCH_PIECE_DAYS
+    urls = []
+
+    def fake_urlopen(req, timeout=None):
+        urls.append(req.full_url)
+        return _Resp({"outcomes": []})
+
+    sunday = date(2026, 12, 27)
+    with patch("urllib.request.urlopen", fake_urlopen):
+        http_outcomes_provider("https://api.example", "k")(sunday)
+    w = _windows(urls)
+    assert len(w) > 1
+    assert w[0] == (None, FULL_FETCH_FLOOR.isoformat())
+    assert w[-1][1] == sunday.isoformat()
+    for (a_prev, b_prev), (a, b) in zip(w, w[1:]):
+        assert a == b_prev
+        assert 0 < (_d.fromisoformat(b) - _d.fromisoformat(a)).days <= FULL_FETCH_PIECE_DAYS
+    assert all(f"settled_on_or_before={sunday.isoformat()}" not in u for u in urls[:-1])
+    assert sunday - FULL_FETCH_FLOOR > timedelta(days=FULL_FETCH_PIECE_DAYS)
+
+
+def test_sundays_pieces_return_every_row_and_the_days_censored_counts():
+    """The rows of all pieces are returned together; the censored counts are the
+    last piece's, the only one asked for the day itself."""
+    from hope.scoring.settle_day_flow import last_censored_counts
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        n = len(calls)
+        row = dict(PAYLOAD["outcomes"][0], episode_id=f"e{n}")
+        return _Resp({"outcomes": [row], "censored_on_day": {"left_system": n}})
+
+    with patch("urllib.request.urlopen", fake_urlopen):
+        rows = http_outcomes_provider("https://api.example", "k")(date(2026, 12, 27))
+    assert [r.episode_id for r in rows] == [f"e{i}" for i in range(1, len(calls) + 1)]
+    assert last_censored_counts() == {"left_system": len(calls)}
+
+
+def test_a_failing_piece_fails_the_whole_sunday():
+    """One piece missing would score a partial day: the whole fetch raises."""
+    import urllib.error
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(1)
+        if len(calls) == 3:
+            raise urllib.error.HTTPError("u", 520, "edge", None, None)
+        return _Resp({"outcomes": []})
+
+    with patch("urllib.request.urlopen", fake_urlopen), pytest.raises(RuntimeError, match="cannot score"):
+        http_outcomes_provider("https://api.example", "k")(date(2026, 12, 27))
+
+
+def test_a_weekday_is_still_one_bounded_request():
+    from hope.scoring.settle_day_flow import OUTCOMES_LOOKBACK_DAYS
+    from datetime import timedelta
+    urls = []
+
+    def fake_urlopen(req, timeout=None):
+        urls.append(req.full_url)
+        return _Resp(PAYLOAD)
+
+    monday = date(2026, 12, 28)
+    with patch("urllib.request.urlopen", fake_urlopen):
+        http_outcomes_provider("https://api.example", "k")(monday)
+    assert _windows(urls) == [((monday - timedelta(days=OUTCOMES_LOOKBACK_DAYS)).isoformat(), monday.isoformat())]
 
 
 def test_the_lookback_is_wider_than_the_index_window():
