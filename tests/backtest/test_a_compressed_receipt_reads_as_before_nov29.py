@@ -88,7 +88,7 @@ def _answers(root):
         "standing_entries": [SM._entries_of(receipt_path(root, str(d))) for d in DAYS],
         "standings": SM.load_relative_entries(root, after, environ={}, window_days=120),
         "series_days": series_feed.published_receipt_days(root),
-        "series": series_feed.load_receipt_metrics(root),
+        "series": list(series_feed.iter_receipt_metrics(root)),
         "mirror_days": mirror_sync._feed_days(root, "receipts"),
         "mirror": [it for it in mirror_sync.build_mirror_items(root) if "/receipt" in it["path"]],
         "one_payer": (W.one_payer_suppression_from_receipts(root, after, {}, stats), stats),

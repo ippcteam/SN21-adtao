@@ -57,35 +57,33 @@ def published_receipt_days(ledger_root: str) -> list[str]:
 SERIES_ENTRY_FIELDS = ("miner", "score", "horizon_days", "finalized_on")
 
 
-def load_receipt_metrics(ledger_root: str) -> list[dict]:
-    """The `metrics` block of every published receipt, cut down to what the
-    series reads.
+def iter_receipt_metrics(ledger_root: str):
+    """The entries of every published receipt, one receipt at a time, cut down
+    to what the series reads.
 
-    Each receipt is parsed on its own and released before the next one is
-    opened, and only the four entry fields the roll-up uses are kept. A full
-    receipt is tens of megabytes of JSON and several times that as objects;
-    holding every published day's at once made this loader the largest
-    allocation of the daily run, growing with every day published.
+    A generator: each receipt is read when the roll-up reaches it and dropped
+    before the next, so memory is one receipt's entries, not every day's.
+    Until 23 Dec 2026 this returned a list of every published receipt's
+    entries (about 2.4 GB of standing index on disk by then), and building it
+    took the executor's mirror step past 9 GB.
 
     A receipt that cannot be read is skipped rather than fatal: one corrupt
     file must not take out a chart covering every other week.
     """
     # 14 Oct 2026: read through the standing index (the same small per-receipt
-    # file the standings read), so the mirror step no longer parses every
+    # file the standings read), so the mirror step does not parse every
     # published receipt in full each run. The series reads entries only.
     from hope.scoring.standing_method import _entries_of
     directory = os.path.join(ledger_root, RECEIPTS_DIR)
-    out = []
     for day in published_receipt_days(ledger_root):
         try:
             entries = _entries_of(os.path.join(directory, f"{day}.json"))
         except (OSError, ValueError):
             continue
-        out.append({"entries": [
+        yield {"entries": [
             {k: e[k] for k in SERIES_ENTRY_FIELDS if e.get(k) is not None}
             for e in entries
-        ]})
-    return out
+        ]}
 
 
 def standings_at(ledger_root: str, as_of: date) -> tuple[dict, dict]:
@@ -113,7 +111,6 @@ def standings_at(ledger_root: str, as_of: date) -> tuple[dict, dict]:
 
 def build_series_document(ledger_root: str) -> dict:
     """The full series document, ready to serve."""
-    receipts = load_receipt_metrics(ledger_root)
     days = published_receipt_days(ledger_root)
     latest = days[-1] if days else None
 
@@ -124,7 +121,9 @@ def build_series_document(ledger_root: str) -> dict:
         standings_by_week[week], evidence_by_week[week] = standings_at(
             ledger_root, sunday)
 
-    doc = build_series(receipts, standings_by_week, evidence_by_week)
+    # The standings first, then the receipts streamed through the roll-up once.
+    doc = build_series(iter_receipt_metrics(ledger_root), standings_by_week,
+                       evidence_by_week)
 
     # Mark the weeks that have not closed yet. The chart needs to be able to
     # draw "so far" differently from "settled".

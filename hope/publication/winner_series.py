@@ -140,34 +140,48 @@ def roll_up(
     A week with no standing (nobody placed yet) yields no points at all
     rather than a zero: "nobody had won yet" and "the winner scored nothing"
     are different statements and the chart must not merge them.
+
+    `receipts` is read once, in order, and may be a generator: only the
+    winning model's scores are kept, never the entries themselves. Holding
+    every published receipt's entries at once (one dict per scored
+    prediction, every day since launch) grew with each day and basket and
+    took the executor's mirror step past 9 GB on 23 Dec 2026. The points are
+    the same: the winner of a week depends on the standings alone, and its
+    scores are kept in receipt order, so each mean is the same sum.
     """
-    grouped = entries_by_week(receipts)
     evidence_by_week = evidence_by_week or {}
-    points: list[SeriesPoint] = []
+    wanted = tuple(horizons)
+    winners: dict[str, str | None] = {}
+    scores: dict[tuple[str, int], list] = {}
 
-    for week in sorted(grouped):
-        winner = winner_for_week(
-            standings_by_week.get(week, {}), evidence_by_week.get(week, {}),
+    for receipt in receipts:
+        for entry in receipt.get("entries", ()):
+            raw = entry.get("finalized_on")
+            if not raw:
+                continue                       # cannot be placed in a week
+            week = iso_week(date.fromisoformat(str(raw)))
+            if week not in winners:
+                winners[week] = winner_for_week(
+                    standings_by_week.get(week, {}), evidence_by_week.get(week, {}),
+                )
+            if winners[week] is None or entry.get("miner") != winners[week]:
+                continue
+            if entry.get("score") is None:
+                continue
+            horizon = int(entry.get("horizon_days", 0))
+            if horizon in wanted:
+                scores.setdefault((week, horizon), []).append(entry["score"])
+
+    points = [
+        SeriesPoint(
+            week=week,
+            horizon_days=horizon,
+            winner=winners[week],
+            mean_score=round(sum(kept) / len(kept), SCORE_DP),
+            entries=len(kept),
         )
-        if winner is None:
-            continue
-        theirs = [e for e in grouped[week] if e.get("miner") == winner]
-        for horizon in horizons:
-            scores = [
-                e["score"] for e in theirs
-                if int(e.get("horizon_days", 0)) == horizon
-                and e.get("score") is not None
-            ]
-            if not scores:
-                continue               # honest gap; never an interpolated point
-            points.append(SeriesPoint(
-                week=week,
-                horizon_days=horizon,
-                winner=winner,
-                mean_score=round(sum(scores) / len(scores), SCORE_DP),
-                entries=len(scores),
-            ))
-
+        for (week, horizon), kept in scores.items()
+    ]
     points.sort(key=lambda p: (p.week, p.horizon_days))
     return points
 

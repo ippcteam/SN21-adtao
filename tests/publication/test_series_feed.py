@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 from hope.publication.series_feed import (
     build_series_document,
-    load_receipt_metrics,
+    iter_receipt_metrics,
     published_receipt_days,
     standings_at,
 )
@@ -57,7 +57,7 @@ def test_published_days_and_metrics_come_from_the_envelopes(tmp_path):
     _write_receipt(root, "2026-08-18", _entry("hkA", 7, 0.6, "2026-08-18"))
 
     assert published_receipt_days(root) == ["2026-08-18", "2026-08-19"]
-    metrics = load_receipt_metrics(root)
+    metrics = list(iter_receipt_metrics(root))
     assert [m["entries"][0]["score"] for m in metrics] == [0.6, 0.8]
 
 
@@ -69,7 +69,7 @@ def test_the_loader_keeps_only_the_fields_the_series_reads(tmp_path):
     _write_receipt(root, "2026-08-18",
                    _entry("hkA", 7, 0.6, "2026-08-18"), {"not": "an entry"},
                    "not a mapping")
-    (metrics,) = load_receipt_metrics(root)
+    (metrics,) = list(iter_receipt_metrics(root))
     entry, stray = metrics["entries"]      # the string is dropped
     assert entry == {"miner": "hkA", "score": 0.6, "horizon_days": 7,
                      "finalized_on": "2026-08-18"}
@@ -84,14 +84,14 @@ def test_an_unreadable_receipt_is_skipped_not_fatal(tmp_path):
     with open(os.path.join(root, "receipts", "2026-08-19.json"), "w") as f:
         f.write("{not json")
 
-    assert len(load_receipt_metrics(root)) == 1
+    assert len(list(iter_receipt_metrics(root))) == 1
     assert published_receipt_days(root) == ["2026-08-18", "2026-08-19"]
 
 
 def test_no_ledger_at_all_reads_as_empty(tmp_path):
     root = str(tmp_path / "nothing-here")
     assert published_receipt_days(root) == []
-    assert load_receipt_metrics(root) == []
+    assert list(iter_receipt_metrics(root)) == []
 
 
 # ---- standings as of a date -------------------------------------------------
